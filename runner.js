@@ -41,7 +41,8 @@ exports.run = ({ id, cwd, text, mode, model = '', effort = '', dirs = [], resume
   if (active(id)) throw new Error('This agent is still busy.');
   if (!fs.existsSync(cwd)) throw new Error('The project folder is gone: ' + cwd);
   dirs = dirs.filter(d => fs.existsSync(d)); const child = claude([...(dirs.length ? ['--add-dir', ...dirs] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '-p', '--output-format', 'stream-json', '--verbose', resume ? '--resume' : '--session-id', id, '--permission-mode', mode, '--settings', settings], { cwd });
-  const r = { child, ended: 0, stopped: false, limited: false, result: '', cwd, dirs, mode }; runs.set(id, r); // cwd and dirs: the agent's workspace, for the rules let tail = '', rest = '', failed = false;
+  const r = { child, ended: 0, stopped: false, limited: false, result: '', cwd, dirs, mode }; runs.set(id, r); // cwd and dirs: the agent's workspace, for the rules
+  let tail = '', rest = '', failed = false;
   child.stdout.setEncoding('utf8'); child.stdout.on('data', d => {
     rest += d; for (let i; (i = rest.indexOf('\n')) >= 0;) {
       const l = rest.slice(0, i); rest = rest.slice(i + 1); let e; try { e = transcript.stream(JSON.parse(l)); } catch { if (l.trim()) tail = (tail + l + '\n').slice(-600); continue; }

@@ -13,6 +13,7 @@ function run(cmd, args, cwd, { ms = 20e3, input, quiet = true } = {}) { // quiet
 }
 const git = (cwd, args, o) => run('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', ...args], cwd, o), line = async (...a) => (await git(...a)).trim(), maybe = (...a) => line(...a).catch(() => '');
 const yes = (...a) => git(...a).then(() => true, () => false), inside = (cwd, a, b) => a === b ? Promise.resolve(true) : yes(cwd, ['merge-base', '--is-ancestor', a, b]);
+exports.tools = { run, git, line, maybe, yes, inside };
 const ignored = () => store.get('ship', { ignored: {} }).ignored, tag = (top, x) => crypto.createHash('sha1').update(top + '\0' + x).digest('hex').slice(0, 20);
 /* ---------- looking ---------- */
 exports.own = () => ({ dirs: new Set(), branches: new Set() }); // set by the server
@@ -76,8 +77,8 @@ exports.place = async (dir, { cwd, files, since, branch }) => {
 const where = (s, b) => b.main ? P('local', 'Not pushed', `Committed to ${b.name} on this computer, but not pushed.`, true, b.id) : b.pushed ? P('pushed', 'Not in ' + s.main, `Pushed on the branch ${b.name}, but not in ${s.main}, so it is not in production.`, true, b.id) : P('local', 'Not pushed', `Committed on the branch ${b.name}, only on this computer. It is not pushed and not in ${s.main}.`, true, b.id);
 /* ---------- your clicks ---------- */
 let queue = Promise.resolve(); const alone = f => queue = queue.catch(() => { }).then(f), CLICK = { ms: 170e3, quiet: false };
-const plainly = (e, s) => /protected branch|GH006|GH013|rule violations/i.test(e.message) ? new Error(`GitHub doesn’t allow direct pushes to ${s.main}. Push the branch, then open a pull request.`) : /non-fast-forward|fetch first|stale info/i.test(e.message) ? new Error('GitHub has newer commits. Press Check again, then retry.') : /could not read Username|Authentication failed|Permission denied|terminal prompts disabled|403/i.test(e.message) ? new Error('GitHub refused the sign-in on this computer. Push once from a terminal to sign in, then try again.') : e;
-const SECRET = f => /(^|\/)(\.env(\.[\w-]+)*|id_(rsa|ed25519|ecdsa)|[^/]*\.(pem|p12|pfx|key)|credentials(\.json)?|\.npmrc|\.netrc)$/i.test(f) && !/\.(example|sample|template|dist)$/i.test(f);
+const plainly = exports.plainly = (e, s) => /protected branch|GH006|GH013|rule violations/i.test(e.message) ? new Error(`GitHub doesn’t allow direct pushes to ${s.main}. Push the branch, then open a pull request.`) : /non-fast-forward|fetch first|stale info/i.test(e.message) ? new Error('GitHub has newer commits. Press Check again, then retry.') : /could not read Username|Authentication failed|Permission denied|terminal prompts disabled|403/i.test(e.message) ? new Error('GitHub refused the sign-in on this computer. Push once from a terminal to sign in, then try again.') : e;
+const SECRET = exports.secret = f => /(^|\/)(\.env(\.[\w-]+)*|id_(rsa|ed25519|ecdsa)|[^/]*\.(pem|p12|pfx|key)|credentials(\.json)?|\.npmrc|\.netrc)$/i.test(f) && !/\.(example|sample|template|dist)$/i.test(f);
 exports.act = (dir, what, { id, message } = {}) => alone(async () => { // id names exactly what you saw; if it changed since, nothing happens
   let s = await look(dir, { fetch: what === 'commit' || what === 'ignore' ? false : 'now' }); if (!s.git) throw new Error('This project doesn’t use git.'); const x = [...s.dirty, ...s.branches].find(x => x.id === id); if (!x) throw new Error('This changed since you looked. Check it again.'); let note = '';
   if (what === 'ignore') { ignored()[id] = Date.now(); store.save('ship'); }

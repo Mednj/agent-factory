@@ -13,8 +13,10 @@ function git(cwd, args, { index, input, max = 40e6 } = {}) {
 }
 const line = async (...a) => (await git(...a)).toString('utf8').trim(), temp = () => path.join(os.tmpdir(), 'agent-factory-' + crypto.randomUUID());
 async function root(cwd) { return path.normalize(await line(cwd, ['rev-parse', '--show-toplevel'])); }
+// The copied index keeps its age: git reads a file again when it changed as late as the index, and a younger copy would
+// hide a change of the same length made right after a checkout.
 async function picture(cwd) { // the project's files right now, ignored files left out, as a git tree
-  const index = temp(); try { try { const real = path.resolve(cwd, await line(cwd, ['rev-parse', '--git-path', 'index'])); fs.copyFileSync(real, index); } catch { } await git(cwd, ['add', '-A', '--', '.'], { index }); return await line(cwd, ['write-tree'], { index }); }
+  const index = temp(); try { try { const real = path.resolve(cwd, await line(cwd, ['rev-parse', '--git-path', 'index'])); const at = fs.statSync(real).mtimeMs / 1000 - .002; fs.copyFileSync(real, index); fs.utimesSync(index, at, at); } catch { } await git(cwd, ['add', '-A', '--', '.'], { index }); return await line(cwd, ['write-tree'], { index }); }
   finally { fs.rmSync(index, { force: true }); fs.rmSync(index + '.lock', { force: true }); }
 }
 // Problems are never swallowed: they go to the server's notices (and the console), and a review that couldn't be made
@@ -83,6 +85,7 @@ Object.assign(exports, { keep, drop, REF });
 exports.of = floor => list().filter(r => r.floor === floor).slice(0, 12).map(brief);
 exports.forAgent = agent => { const r = list().find(r => r.agent === agent); return r ? brief(r) : null; };
 exports.touched = agent => { const l = list().filter(r => r.agent === agent && !r.demo && r.top), of = q => l.filter(q).flatMap(r => r.files.map(f => path.join(r.top, f.f))); return { files: of(r => r.status !== 'undone'), undone: of(r => r.status === 'undone'), at: Math.min(...l.map(r => r.at)) }; };
+exports.settle = agent => { let n = 0; for (const r of list()) if (r.agent === agent && r.status === 'open') { r.status = 'kept'; n++; } if (n) save(); }; // the next version takes care of it
 exports.waiting = floor => list().filter(r => r.floor === floor && r.status === 'open').length;
 exports.since = t => list().filter(r => r.done >= t).map(r => ({ ...brief(r), floor: r.floor }));
 async function diffs(top, a, b, list) { // the text of each file's change, for the page

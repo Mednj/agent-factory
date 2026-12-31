@@ -21,12 +21,13 @@ let queue = Promise.resolve(); const alone = f => queue = queue.catch(() => { })
 // After a bring-in, the base is a tree only this file knows about: a ref keeps git's cleanup from deleting it (see review.js).
 const refName = w => w.agent.replace(/[^\w-]/g, ''), keepBase = w => R.keep(w.top, `workspaces/${refName(w)}/base`, w.base).catch(e => console.error('Couldn’t protect a workspace base: ' + e.message));
 
-exports.create = (floor, agent, title, cwd) => alone(async () => {
+exports.create = (floor, agent, title, cwd, from = '') => // from: a commit to start from (next.js); without it, your files as they are now
+  alone(async () => {
   const top = await R.root(cwd).catch(() => ''), head = top && await R.line(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']).catch(() => '');
   if (!head) throw new Error('it needs a git project with at least one commit');
   // The starting point is your files as they are now, uncommitted changes included, saved as a commit on top of HEAD.
   // Your branch, staged files and working files are not touched; only a new branch is added.
-  const tree = await R.picture(top), start = await R.line(top, [...ME, 'commit-tree', tree, '-p', head, '-F', '-'], { input: `Agent Factory: the project as it was when this job started\n\n${String(title).slice(0, 500)}\n` });
+  const tree = from ? await R.line(top, ['rev-parse', from + '^{tree}']) : await R.picture(top), start = from || await R.line(top, [...ME, 'commit-tree', tree, '-p', head, '-F', '-'], { input: `Agent Factory: the project as it was when this job started\n\n${String(title).slice(0, 500)}\n` });
   const id = agent.replace(/-/g, '').slice(0, 10), branch = 'factory/' + id, where = path.join(home, crypto.createHash('sha1').update(top.toLowerCase()).digest('hex').slice(0, 8), id);
   fs.mkdirSync(path.dirname(where), { recursive: true }); await R.git(top, ['worktree', 'add', '-b', branch, where, start]);
   for (const f of CARRY) try { const from = path.join(top, f); if (fs.existsSync(from)) { fs.mkdirSync(path.dirname(path.join(where, f)), { recursive: true }); fs.copyFileSync(from, path.join(where, f)); } } catch { }
@@ -73,6 +74,7 @@ exports.bring = agent => alone(async () => { // the workspace's changes since la
   const r = await R.record({ floor: w.floor, agent: w.agent, title: 'Brought in: ' + w.title, top: w.top, before, after: await R.picture(w.top) });
   w.base = now; w.brought++; await keepBase(w); save(); seen.delete(agent); return { files: copy.length + gone.length + merged.length, merged: merged.length, review: r?.id || null };
 });
+exports.saved = async w => { await keepBase(w); save(); seen.delete(w.agent); };
 exports.close = agent => alone(async () => { // the worktree goes; its branch too, unless the agent committed work on it
   const w = pick(agent); if (R.busy(w.path)) throw new Error('The agent is still working in this workspace. Stop it first.');
   try { await R.git(w.top, ['worktree', 'remove', '--force', w.path]); } catch { fs.rmSync(w.path, { recursive: true, force: true }); await R.git(w.top, ['worktree', 'prune']).catch(() => { }); }

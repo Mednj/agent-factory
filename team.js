@@ -11,7 +11,7 @@ const MODES = ['default', 'acceptEdits', 'auto'], fails = {};
 const PRIOS = exports.PRIOS = ['urgent', 'high', 'normal', 'low'], KINDS = exports.KINDS = ['feature', 'bug', 'chore', 'research'];
 const rank = t => { const i = PRIOS.indexOf(t.prio); return i < 0 ? 2 : i; };
 const note = (t, what, text) => { (t.log ||= []).push(text ? { at: Date.now(), what, text: cut(text, 400) } : { at: Date.now(), what }); if (t.log.length > 40) t.log.splice(0, t.log.length - 40); };
-const blocker = t => { if (!t.after) return null; const d = B().tasks.find(x => x.id === t.after); return d && d.status !== 'done' ? d : null; }; // a removed task blocks nothing
+const blocker = t => { if (!t.after) return null; const d = B().tasks.find(x => x.id === t.after); return d && d.status !== 'done' && !d.ready ? d : null; }; // a removed task blocks nothing
 // Work you sent back comes first: it was started already and its agent still remembers it. Then the most urgent, then the oldest.
 const queue = floor => B().tasks.map((t, i) => [t, i]).filter(([t]) => t.floor === floor && t.status === 'todo').sort((a, b) => !!b[0].feedback - !!a[0].feedback || rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
 const goalOf = s => cut(String(s ?? '').replace(/\s+/g, ' '), 60), checks = s => cut(String(s ?? '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n'), 2000);
@@ -58,17 +58,21 @@ exports.done = id => {
   const t = task(id); if (t.status !== 'check') throw new Error('This task isn’t waiting for a check.'); t.status = 'done'; t.closed = Date.now(); note(t, 'done');
   const old = B().tasks.filter(x => x.floor === t.floor && x.status === 'done'); if (old.length > 200) { const gone = new Set(old.slice(0, old.length - 200)); B().tasks = B().tasks.filter(x => !gone.has(x)); } saveB(); // keep history small
 };
+// The next version (next.js): a task whose work is in it no longer holds up others, and it is done when it goes out.
+exports.ready = (agent, on) => { let c = false; for (const t of B().tasks) if (t.agent === agent && t.status === 'check' && !!t.ready !== on) { t.ready = on; c = true; note(t, on ? 'in the next version' : 'left out'); } if (c) saveB(); };
+exports.shipped = agents => { for (const t of B().tasks.filter(t => agents.includes(t.agent) && t.status === 'check')) { exports.done(t.id); note(t, 'deployed'); } saveB(); };
 exports.auto = (floor, on) => { B().auto[floor] = !!on; fails[floor] = 0; saveB(); };
 const TAIL = '\n\nWhen you finish, answer with a short summary in plain words: what you changed, how you tested it, and what I should check. Don\'t push, publish or deploy anything unless the task says so. Never call the work live or in production: say on which branch it is and whether it is committed.';
+const PLAIN = '\n\nWhen you finish, answer for a project manager who doesn\'t read code. First sentence: what is new or better for the people who use this project. Then, in at most four more short sentences: how you tested it, and what is still missing or uncertain, if anything. Your folder is collected and put together with the others\' work when you stop, so don\'t push, merge, deploy or switch branches, and don\'t talk about git.';
 const BACK = s => `I checked your work on this task and it isn't finished yet. Here is what I want changed:\n\n${s}\n\nFix this, test it again, then answer with a short summary of what you changed this time.`;
 const CHECKS = s => `\n\nThe task is done only when all of this is true:\n${s}`, CHECKED = '\n\nIn your summary, go through these checks one by one and say for each whether it is met, and how you know.';
 exports.prompt = (t, resume) => resume ? BACK(t.feedback) + (t.done ? CHECKS(t.done) + CHECKED : '')
-  : t.text + (t.feedback ? `\n\nAn earlier try was sent back with this feedback:\n${t.feedback}` : '') + (t.done ? CHECKS(t.done) : '') + TAIL + (t.done ? CHECKED : '');
+  : t.text + (t.feedback ? `\n\nAn earlier try was sent back with this feedback:\n${t.feedback}` : '') + (t.done ? CHECKS(t.done) : '') + (F.collected?.(t.floor) ? PLAIN : TAIL) + (t.done ? CHECKED : '');
 exports.start = async id => {
   const t = task(id); if (t.status !== 'todo') throw new Error('This task isn’t in the to-do column.'); const b = blocker(t); if (b) throw new Error(`This task waits for #${b.n || '?'} to be done first.`);
   const resume = !!(t.feedback && t.agent); t.status = 'doing'; t.started = Date.now(); t.why = ''; note(t, resume ? 'continued' : 'started'); saveB();
   try {
-    t.agent = await F.launch({ floor: t.floor, text: exports.prompt(t, resume), mode: t.mode, model: t.model, effort: t.effort, files: resume ? [] : t.files, title: t.text, id: resume ? t.agent : undefined, done: r => {
+    t.ready = false; t.agent = await F.launch({ floor: t.floor, text: exports.prompt(t, resume), mode: t.mode, model: t.model, effort: t.effort, files: resume ? [] : t.files, title: t.text, id: resume ? t.agent : undefined, done: r => {
       const halt = t.halt; delete t.halt; // the night shift stopped it, not you
       t.ended = Date.now(); t.feedback = ''; if (r.limited) { t.status = 'todo'; t.why = 'The usage limit was reached.'; note(t, 'paused', t.why); } else if (r.stopped && halt) { t.status = 'todo'; t.why = halt; note(t, 'stopped', halt); } else if (r.stopped) { t.status = 'todo'; t.why = 'You stopped it.'; note(t, 'stopped'); if (B().auto[t.floor]) exports.auto(t.floor, false); } else if (r.ok) { t.status = 'check'; t.result = cut(r.text, 1500); t.work = (t.work || 0) + (t.ended - t.started); t.delivered = t.ended; note(t, 'to check'); fails[t.floor] = 0; exports.earn(t.floor, 25, 'tasks'); }
       else { t.status = 'failed'; t.why = cut(r.why, 300); t.misses = (t.misses || 0) + 1; note(t, 'failed', t.why); fails[t.floor] = (fails[t.floor] || 0) + 1; if (fails[t.floor] > 1 && (B().auto[t.floor] || N().active)) { exports.auto(t.floor, false); if (N().active) N().skip = [...(N().skip || []), t.floor]; F.notice(`Two tasks in a row failed on ${F.name(t.floor)}, so its board stopped.`); } } saveB();

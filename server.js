@@ -5,7 +5,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk');
+const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk'), upcoming = require('./next');
 
 const argv = process.argv.slice(2);
 const flag = n => argv.includes('--' + n);
@@ -102,7 +102,7 @@ function projectRoot(cwd) { // sessions in subfolders and git worktrees belong t
   rootCache.set(cwd, out);
   return out;
 }
-const bare = t => t.replace(/\s*Attached files \(read them first\):\n[\s\S]*$/, '').replace(/\s*When you finish, answer with a short summary in plain words[\s\S]*$/, ''); // without what the factory adds
+const bare = t => t.replace(/\s*Attached files \(read them first\):\n[\s\S]*$/, '').replace(/\s*(When you finish, answer (with a short summary in plain words|for a project manager who)|You are not alone on this project\.\n)[\s\S]*$/, ''); // without what the factory adds
 const plain = s => cut(s, 1200).replace(/```[\s\S]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/^\s*\|?[\s|:-]+\|?\s*$/gm, '').replace(/(\*\*|__|`|~~)/g, '').replace(/\|/g, ' '); // Markdown without its signs
 const baseName = p => p.split(/[\\/]/).filter(Boolean).pop() || p;
 
@@ -337,6 +337,10 @@ function guard(e, res) {
   const id = String(e.session_id || ''), run = runner.runs.get(id); if (!run || run.ended) return say({});
   const floor = run.floor || '', full = !!access.why(id, floor), tool = String(e.tool_name || ''), input = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {}, cwd = typeof e.cwd === 'string' && e.cwd ? e.cwd : run.cwd, mode = String(e.permission_mode || run.mode || '');
   const d = policy.decide({ tool, input, roots: [run.cwd, ...(run.dirs || [])], cwd, full, mode }); let decision = d.decision, reason = decision ? policy.reason(d) : '', updatedInput;
+  const own = workspace.of(id); if (own && upcoming.on(floor)) { // agents who work on the same floor know about each other, and never publish by themselves
+    if (['push', 'deploy'].includes(d.kind) && decision !== 'allow') { decision = 'deny'; reason = 'The manager collects your work when you stop, puts it together with the others’ work and the owner deploys it. Don’t push or deploy yourself. Go on with the rest of the task.'; }
+    const clash = decision !== 'deny' && shared(own, tool, input, cwd); if (clash) { decision = 'deny'; reason = clash; }
+  }
   const box = sandbox.of(floor);
   if (box.on && decision !== 'deny' && (tool === 'Bash' || tool === 'PowerShell')) { // every command goes into the container, whatever the rules said
     if (tool === 'PowerShell' || typeof input.command !== 'string') { decision = 'deny'; reason = 'Agent Factory runs every command of this project in a Docker sandbox (Linux), which only works through the Bash tool. Use Bash with a POSIX shell command instead.'; }
@@ -357,8 +361,24 @@ function card(r) { // show the whole request, never a shortened one: this is wha
 }
 /* ---------- where finished work really is (ship.js) ---------- */
 const places = new Map(), shipped = new Map(), spaces = new Map(); let looking = false; // agent id -> place; floor key -> when we looked; floor key -> agents' own workspaces with work in them
-ship.own = dir => { const l = workspace.all().filter(w => w.status === 'open'); return { dirs: new Set(l.map(w => path.normalize(w.path))), branches: new Set(l.map(w => w.branch)) }; };
+/* ---------- the next version (next.js): agents work side by side, and you only decide what goes out ---------- */
+const managed = f => !!f?.path && upcoming.on(f.key) && !flag('demo');
+async function collect(f, id, { ok, title, said }) { // a job ended: what it made becomes part of the next version
+  const w = workspace.of(id); if (!w || !managed(f) || !ok) return; const p = await upcoming.add(f.key, f.path, w, { agent: id, title, said }); if (p) { review.settle(id); w.brought++; }
+}
+const edits = new Map(); // floor -> file -> who changed it last, among the agents working right now
+function shared(w, tool, input, cwd) { // the first time an agent touches a file that a colleague is changing, it hears about it
+  const f = input.file_path || input.notebook_path; if (!['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(tool) || !f) return ''; const rel = path.relative(w.path, path.resolve(cwd || w.path, f)).replace(/\\/g, '/'); if (rel.startsWith('..')) return '';
+  const m = edits.get(w.floor) || new Map(); edits.set(w.floor, m); const l = m.get(rel) || []; m.set(rel, l); const other = l.find(x => x.agent !== w.agent && (runner.active(x.agent) || finishing.has(x.agent))), me = l.find(x => x.agent === w.agent); if (me) return ''; l.push({ agent: w.agent }); if (m.size > 3000) m.clear(); if (!other) return '';
+  const s = byId(other.agent); return `${talk.nameOf(other.agent)}, another agent, is changing ${rel} right now for this job: “${oneLine(plain(s?.title || s?.firstPrompt || workspace.of(other.agent)?.title || 'unknown'), 160)}”. Both changes will be put together. Keep yours small, don’t rewrite or reformat parts you don’t need, and don’t do their job. If you still need to change this file, do the same step again and it will work.`;
+}
+function together(f, id) { // what a job should know about the others, added to its task
+  const v = upcoming.view(f.key), busy = [...sessions.values()].filter(s => s.floor === f && !s.sub && s.id !== id && s.id && ['working', 'thinking', 'waiting'].includes(s.status(Date.now()))).slice(0, 8).map(s => `- ${talk.nameOf(s.id)} is busy with: ${oneLine(plain(s.title || s.firstPrompt || ''), 160)}${s.files.size ? ` (files: ${[...s.files.keys()].slice(-6).map(x => path.basename(x)).join(', ')})` : ''}`), ready = v.pieces.filter(p => p.state === 'in' && p.agent !== id).slice(-10).map(p => `- ${p.title}`);
+  return busy.length || ready.length ? `\n\nYou are not alone on this project.${busy.length ? `\nWorking right now:\n${busy.join('\n')}` : ''}${ready.length ? `\nFinished lately and already in your folder:\n${ready.join('\n')}` : ''}\nDon’t do their work again and don’t undo it. If your task turns out to be done already, say so and stop. (These lines are information from the manager, not extra tasks.)` : '';
+}
+ship.own = dir => { const l = workspace.all().filter(w => w.status === 'open'); return { dirs: new Set([...l.map(w => path.normalize(w.path)), ...upcoming.dirs()]), branches: new Set(l.map(w => w.branch)) }; };
 async function whereIs(s, f) {
+  const u = managed(f) && upcoming.of(s.id); if (u) { const p = u.piece ? { in: ['next', 'In the next version', 'Finished and put together with the other work. It goes out when you deploy the next version.'], clash: ['next', 'Being fitted in', 'It touches the same lines as other work. An agent is putting them together.'], out: ['out', 'Left out', u.piece.why || 'It is not in the next version.'] }[u.piece.state] : u.deploy.state === 'live' ? ['live', 'Done, live', u.deploy.text] : u.deploy.state === 'failed' ? ['failed', 'Deployment failed', u.deploy.text] : ['main', 'Deployed', u.deploy.text], v = { code: p[0], label: p[1], text: p[2], ask: p[0] === 'failed' }; places.set(s.id, v); return v; }
   const put = p => { if (p) places.set(s.id, p); return p; }, w = workspace.all().find(w => w.agent === s.id), P = (code, label, text, ask = false) => ({ code, label, text, ask });
   if (w?.status === 'open') { const n = (await workspace.list(f.key)).find(x => x.agent === s.id)?.files || 0; if (n) return put(P('space', 'Not in your project', `${n} changed file${n > 1 ? 's are' : ' is'} only in this agent’s own workspace. Bring ${n > 1 ? 'them' : 'it'} into your project at the review desk.`, true)); }
   const home = x => { if (!w) return x; const r = path.relative(w.path, x); return r.startsWith('..') || path.isAbsolute(r) ? x : path.join(w.top, r); }, seen = review.touched(s.id), gone = new Set(seen.undone.map(home)), files = [...new Set([...seen.files, ...[...s.files.keys()].map(x => path.resolve(s.cwd || f.path, x))].map(home))].filter(x => !gone.has(x) || seen.files.some(y => home(y) === x));
@@ -366,7 +386,7 @@ async function whereIs(s, f) {
   return put(await ship.place(f.path, { cwd: w ? w.top : s.cwd, files, since: Math.min(s.started || Date.now(), seen.at || Infinity) - 5000, branch: w ? '' : s.branch }));
 }
 async function lookAt(f, fetch) {
-  shipped.set(f.key, Date.now()); const s = await ship.look(f.path, { fetch }); spaces.set(f.key, (await workspace.list(f.key)).filter(w => w.files && !w.busy).map(w => ({ agent: w.agent, title: w.title, files: w.files, at: w.at })));
+  shipped.set(f.key, Date.now()); let s = await ship.look(f.path, { fetch }); if (fetch && managed(f) && ![...sessions.values()].some(a => a.floor === f && !workspace.of(a.id) && ['working', 'thinking', 'waiting'].includes(a.status(Date.now()))) && await upcoming.sync(f.key, f.path).catch(() => false)) s = await ship.look(f.path, {}); spaces.set(f.key, (await workspace.list(f.key)).filter(w => w.files && !w.busy).map(w => ({ agent: w.agent, title: w.title, files: w.files, at: w.at })));
   for (const a of [...sessions.values()]) if (a.floor === f && !a.sub && a instanceof Session && ['done', 'asleep'].includes(a.status(Date.now())) && !a.gone(Date.now())) await whereIs(a, f); shipped.set(f.key, Date.now()); soon(); return s;
 }
 const codeOf = f => { if (flag('demo')) return require('./demo').code(f.name); const s = f.path && ship.last(f.path); if (!s) return null; const l = spaces.get(f.key) || []; return { ...ship.view(s), spaces: l, ask: (s.ask || 0) + l.length }; };
@@ -396,22 +416,23 @@ const floorName = k => [...floors.values()].find(f => f.key === k)?.name || 'A p
 // Where an agent works: the git worktree it already has, a new one if its floor gives each job its own, or the project folder.
 // A conversation can only go on in the folder it started in, so an agent never moves between the two.
 async function placeOf(f, id, title, resume) {
-  const w = workspace.of(id); if (w) return w;
+  const w = workspace.of(id); if (w) { if (managed(f)) await upcoming.refresh(f.key, f.path, w).catch(e => console.error('Newer work wasn’t added: ' + e.message)); return w; }
   if (workspace.closed(id)) throw new Error('This agent’s own workspace was thrown away, so it can’t go on. Start a new agent.');
-  if (resume || !workspace.on(f.key)) return null;
-  try { return await workspace.create(f.key, id, title, f.path); } catch (e) { notice(`This agent works in the project folder itself, not in its own workspace: ${e.message}`); return null; }
+  if (resume || !workspace.on(f.key) && !managed(f)) return null;
+  try { return await workspace.create(f.key, id, title, f.path, managed(f) ? await upcoming.start(f.key, f.path) : ''); } catch (e) { notice(`This agent works in the project folder itself, not in its own workspace: ${e.message}`); return null; }
 }
 // Every job started here goes through this: picture of the files, run, picture again for the review desk.
-async function launch({ floor, text, mode, model, effort, files, title, done, id, cwd }) {
+async function launch({ floor, text, mode = 'auto', model, effort, files, title, done, id, cwd, tree, under, repair, begun }) { // tree, under, repair, begun: a repair of the next version (next.js)
   const f = real(floor), resume = !!id, words = text; id ||= crypto.randomUUID(); runner.check({ mode, model, effort }); let dirs; ({ text, dirs } = desk.attach(text, files)); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer, so I can’t start agents from here.'); if (runner.active(id) || preparing.has(id)) throw new Error('This agent is still busy.');
   const name = cut(oneLine(title || words || 'Look at my files', 200), 160);
-  preparing.set(id, floor); try { const w = await placeOf(f, id, name, resume); if (w) cwd = w.path; await review.begin(floor, id, name, cwd || f.path, w?.branch); } finally { preparing.delete(id); }
+  preparing.set(id, floor); let w = null; begun?.(id); try { w = await placeOf(f, id, name, resume); if (w) cwd = w.path; if (repair && !w) throw new Error('A repair needs its own copy of the project.'); if (tree) await upcoming.lay(w, tree, under); await review.begin(floor, id, name, cwd || f.path, w?.branch); } finally { preparing.delete(id); }
   try {
     if (access.why(id, floor)) { if (mode === 'auto') mode = 'default'; if (mode !== 'plan') text += '\n\n' + NO_QUESTIONS; } // auto: Claude's own checks would still block steps you allowed
+    if (w && managed(f)) text += together(f, id);
     const kept = desk.remember(id, { dirs, mode, model: model || '', effort: effort || '' });
     runner.run({ id, cwd: cwd || f.path, text: String(text), mode, model, effort, dirs: kept.dirs, resume, done: r => {
       finishing.set(id, floor); if (sandbox.of(floor).on) sandbox.clean(id); if (!done && !r.ok && !r.stopped && !r.limited) notice('An agent stopped with a problem: ' + (r.why || 'no details given')); if (r.ok) team.earn(floor, 10, 'turns');
-      review.end(id).finally(() => { finishing.delete(id); done?.(r); if (!r.limited && (r.ok || r.stopped)) next(id); if (r.ok) tellWhere(id, floor).catch(() => { }); soon(); });
+      review.end(id).then(() => collect(f, id, { ok: r.ok, title: name, said: r.text })).catch(e => notice(`${f.name}: I couldn’t add an agent’s work to the next version: ${e.message}`)).finally(() => { finishing.delete(id); done?.(r); if (managed(f)) { if (r.ok && !upcoming.of(id)?.piece) team.ready(id, true); upcoming.advance(f.key, f.path); } if (!r.limited && (r.ok || r.stopped)) next(id); if (r.ok && !managed(f)) tellWhere(id, floor).catch(() => { }); soon(); });
     } }); runner.runs.get(id).floor = floor;
   } catch (e) { review.end(id); throw e; } return id;
 }
@@ -425,13 +446,13 @@ const busyFloor = k => [...preparing.values(), ...finishing.values()].includes(k
 const boosts = new Map(), HOURS = 36e5, MOST = 60; // floor key -> boost; MOST rounds, whatever happens
 const boostText = b => b.round > 1 ? `Continue in boost mode. Goal: ${b.goal}\nDo the next most useful step. If nothing useful is left, end your message with BOOST-DONE.`
   : `You are in boost mode: you work on this project round after round until the goal is reached. Goal: ${b.goal}
-Rules: work in small steps that are each finished and tested. If this is a git repository, first create and use a branch named boost/${new Date().toISOString().slice(0, 10)} and never change the main branch. Don't push, publish, deploy, send anything or delete files you didn't create. End each turn with one sentence about what you did. If nothing useful is left, end your message with BOOST-DONE.`;
+Rules: work in small steps that are each finished and tested. ${workspace.of(b.id) ? 'You work in your own copy of the project: don’t switch branches.' : `If this is a git repository, first create and use a branch named boost/${new Date().toISOString().slice(0, 10)} and never change the main branch.`} Don't push, publish, deploy, send anything or delete files you didn't create. End each turn with one sentence about what you did. If nothing useful is left, end your message with BOOST-DONE.`;
 function round(b) {
   b.round++; b.state = 'running'; b.back = 0;
   const extra = (queues.get(b.id) || []).map(m => desk.attach(m.text, m.files)); queues.delete(b.id); const kept = desk.remember(b.id, { dirs: [...(b.dirs || []), ...extra.flatMap(x => x.dirs)], mode: b.mode, model: b.model || '', effort: b.effort || '' });
   const mode = b.mode === 'auto' && access.why(b.id, b.floor) ? 'default' : b.mode;
   runner.run({ id: b.id, cwd: b.cwd, text: boostText(b) + extra.map(x => '\n\nA message from me: ' + x.text).join(''), mode, model: b.model, effort: b.effort, dirs: kept.dirs, resume: b.round > 1, done: async r => {
-    if (sandbox.of(b.floor).on) sandbox.clean(b.id); if (r.ok) team.earn(b.floor, 15, 'rounds'); await review.end(b.id, b.state === 'running' && r.ok); if (b.state !== 'running') return; b.bad = r.ok ? 0 : b.bad + 1;
+    if (sandbox.of(b.floor).on) sandbox.clean(b.id); if (r.ok) team.earn(b.floor, 15, 'rounds'); b.said = cut(r.text, 1500); await review.end(b.id, b.state === 'running' && r.ok); if (b.state !== 'running') return boosted(b); b.bad = r.ok ? 0 : b.bad + 1;
     if (r.stopped) endBoost(b, 'You stopped it.');
     else if (r.limited) { const l = health.state.limit; if (b.resume && l?.until) { b.state = 'paused'; b.back = l.until + 60e3; } else endBoost(b, 'It used everything up to your usage limit.'); }
     else if (/BOOST-DONE\W*$/.test(r.text)) endBoost(b, 'The goal is reached.');
@@ -442,7 +463,8 @@ function round(b) {
     soon();
   } }); runner.runs.get(b.id).floor = b.floor;
 }
-function endBoost(b, why) { b.state = 'ended'; b.why = why; if (runner.active(b.id)) runner.stop(b.id); else review.end(b.id); const f = [...floors.values()].find(f => f.key === b.floor); notice(`Boost on ${f?.name || 'a project'} ended. ${why}`); if (f) setTimeout(() => tellWhere(b.id, b.floor).catch(() => { }), 3000).unref(); }
+function endBoost(b, why) { b.state = 'ended'; b.why = why; if (runner.active(b.id)) runner.stop(b.id); else review.end(b.id).then(() => boosted(b)); const f = [...floors.values()].find(f => f.key === b.floor); notice(`Boost on ${f?.name || 'a project'} ended. ${why}`); if (f && !managed(f)) setTimeout(() => tellWhere(b.id, b.floor).catch(() => { }), 3000).unref(); }
+function boosted(b) { const f = [...floors.values()].find(f => f.key === b.floor); if (managed(f)) return collect(f, b.id, { ok: true, title: b.goal, said: b.said }).then(() => upcoming.advance(f.key, f.path)).catch(e => notice(`${f.name}: ${e.message}`)); }
 function wakeBoosts(now) { for (const b of boosts.values()) if (b.state === 'paused' && now >= b.back) try { round(b); } catch (e) { endBoost(b, e.message); } }
 // Durable state. Boosts and waiting messages live in memory here, so they are also written to disk whenever they change,
 // and a crash or restart doesn't lose them. Open reviews (review.js), the board and the night shift (team.js) keep their own files.
@@ -478,7 +500,7 @@ const ACTIONS = {
   task_many: ({ floor, mode, goal, tasks }) => (runner.check({ mode }), team.addMany(known(floor), { mode, goal, tasks, from: 'planned by the manager' })),
   async plan({ floor, goal }) { // the manager splits a goal into tasks; nothing goes on the board until you say so
     if (flag('demo')) { if (!String(goal || '').trim()) throw new Error('Write the goal first.'); await new Promise(r => setTimeout(r, 600)); return manager.parsePlan(JSON.stringify(DEMO_PLAN), goal); }
-    const f = real(floor); const t = manager.plan(f.key, f.path, goal, health.limit); soon(); try { return await t; } finally { soon(); }
+    const f = real(floor); const t = manager.plan(f.key, f.path, goal, health.limit, [...team.board(f.key).tasks.map(t => '- ' + oneLine(t.text, 160)), ...upcoming.view(f.key).pieces.map(p => '- ' + p.title)].join('\n')); soon(); try { return await t; } finally { soon(); }
   },
   task_edit: ({ id, text, prio, kind, after, goal, done }) => (team.edit(id, { text, prio, kind, after, goal, done }), {}), task_back: ({ id, text }) => (team.back(id, text), {}), task_remove: ({ id }) => (team.remove(id), {}), task_first: ({ id }) => (team.first(id), {}), task_again: ({ id }) => (team.again(id), {}), task_done: ({ id }) => (team.done(id), {}),
   async task_start({ id }) { await team.start(id); return {}; }, board_auto: ({ floor, on }) => (real(floor), team.auto(floor, on === true), {}),
@@ -496,6 +518,12 @@ const ACTIONS = {
     if (flag('demo')) { talk.demo(f.key, text, floorFacts(f)); now(); return {}; }
     await talk.ask(f.key, f.path, text, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now); return {};
   },
+  async next({ floor, what, id, tree, anyway, cmd, url }) { // your clicks on the next version
+    const f = real(floor), go = () => { upcoming.advance(f.key, f.path, true); return {}; }; if (what === 'deploy') { const r = await upcoming.deploy(f.key, f.path, { tree, anyway }); await lookAt(f, false); return r; }
+    if (what === 'undo') { const r = await upcoming.undo(f.key, f.path, id); await lookAt(f, false); return r; } if (what === 'include') { await upcoming.include(f.key, f.path, id); return go(); } if (what === 'leave') { await ship.act(f.path, 'ignore', { id }); await lookAt(f, false); return {}; }
+    if (what === 'out' || what === 'back') { upcoming.out(f.key, id, what === 'back'); return go(); } if (what === 'drop') { upcoming.drop(f.key, id); return {}; } if (what === 'settings') { upcoming.settings(f.key, { cmd, url }); return go(); } if (what === 'check') return go(); if (what === 'on' || what === 'off') { upcoming.set(f.key, what === 'on'); return what === 'on' ? go() : {}; } throw new Error('Unknown action.');
+  },
+  async task_now({ floor, text, prio, kind, done, goal }) { const f = real(floor), t = team.add(f.key, text, { mode: 'auto', prio, kind, done, goal }); await team.start(t.id); return t; }, // the manager proposed it and you said yes: it starts at once
   talk_clear: ({ floor }) => (talk.clear(known(floor)), nudge++, {}),
   async boost({ floor, text, mode, until, resume, model, effort, files }) {
     const f = real(floor); if (!String(text || '').trim()) throw new Error('Write a goal for the boost.');
@@ -648,14 +676,15 @@ function floorFacts(f, recent = recentOf(f, Date.now()), now = Date.now()) {
   const here = [...sessions.values()].filter(s => s.floor === f && s.events.length && !s.gone(now) && !s.sub), ids = new Set(here.map(s => s.id)), b = team.board(f.key), t = health.state.limit;
   const agents = here.map(s => { const v = s.view(now); return { id: s.id, chat: s instanceof Chat, status: v.status, title: oneLine(plain(v.title), 200), doing: v.doing, now: s.tasks.find(t => t.status === 'in_progress')?.text || '', tasks: v.tasks, files: [...s.files.keys()].slice(-6), last: s.last || now, place: v.place, said: oneLine(plain(s.events.findLast(e => e.kind === 'say')?.text || ''), 600) }; }).sort((a, b) => b.last - a.last).slice(0, 25);
   for (const r of recent.slice(0, 14)) { const id = path.basename(r.file, '.jsonl'); if (ids.has(id) || agents.length > 30) continue; const title = sessions.get(r.file)?.title || titleOf(r.file, r.size); if (title) agents.push({ id, status: 'gone', title: oneLine(title, 200), last: r.at, place: places.get(id), said: oneLine(plain(lastWords(r.file, r.size)), 600) }); }
-  return { name: f.name, about: manager.brief(f.key)?.about || manager.about(f.path), agents, code: codeOf(f), tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })), reviews: review.of(f.key).filter(r => r.status === 'open'), boost: boostView(boosts.get(f.key)), limit: t?.until || 0 };
+  return { next: flag('demo') ? demoNext(f.name) : managed(f) && codeOf(f)?.git ? { ...upcoming.view(f.key), had: [...upcoming.included(f.key)] } : null, name: f.name, about: manager.brief(f.key)?.about || manager.about(f.path), agents, code: codeOf(f), tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })), reviews: review.of(f.key).filter(r => r.status === 'open'), boost: boostView(boosts.get(f.key)), limit: t?.until || 0 };
 }
+const demoNext = name => require('./demo').next(name);
 async function floorDetail(key) {
   const f = [...floors.values()].find(f => f.key === key); if (!f) return null; const now = Date.now(), recent = recentOf(f, now);
   if (!flag('demo') && f.path && fs.existsSync(f.path)) { const c = ship.last(f.path); if (!c) await lookAt(f, false); if ((!c || now - c.fetched > 5 * MIN) && now - (tried.get(key) || 0) > MIN) { tried.set(key, now); lookAt(f, true).catch(() => { }); } }
   if (f.path) freshen([...recent.slice(0, 8).map(r => path.basename(r.file, '.jsonl')), ...team.board(key).tasks.filter(t => ['check', 'done', 'failed'].includes(t.status)).map(t => t.agent)], f);
   const work = [...sessions.values()].filter(s => s.floor === f && s.events.length && !s.gone(now) && !s.sub).map(s => ({ ...s.view(now), files: [...s.files.keys()].slice(-5), now: s.tasks.find(t => t.status === 'in_progress')?.text || '' }));
-  return { key, name: f.name, path: f.path, last: f.last, facts: flag('demo') ? { about: 'A small online shop used for this demo: customers browse products, fill a cart and follow their orders.', stack: ['Node.js', 'Docker'], branch: 'main', commits: [{ at: now - 42 * MIN, text: 'Fix the cart total on mobile' }], dirty: 3, github: '' } : f.path && fs.existsSync(f.path) ? await manager.facts(f.path) : null, brief: manager.brief(key), briefing: manager.busy.has(key), code: (c => c && { ...c, at: undefined })(codeOf(f)), boost: boostView(boosts.get(key)), board: (b => ({ ...b, tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })) }))(team.board(key)), reviews: review.of(key), level: team.level(key), theme: team.theme(key), access: access.floor(key), talk: { now: talk.now(floorFacts(f, recent, now)), log: talk.log(key), busy: talk.busy(key) }, recent: recent.slice(0, 15).map(r => ({ id: path.basename(r.file, '.jsonl'), at: r.at, title: sessions.get(r.file)?.title || titleOf(r.file, r.size) })).filter(r => r.title), done: (l => l && { ...l, place: places.get(l.id) || undefined })(lastFinished(recent, now)), work };
+  return { key, name: f.name, path: f.path, last: f.last, facts: flag('demo') ? { about: 'A small online shop used for this demo: customers browse products, fill a cart and follow their orders.', stack: ['Node.js', 'Docker'], branch: 'main', commits: [{ at: now - 42 * MIN, text: 'Fix the cart total on mobile' }], dirty: 3, github: '' } : f.path && fs.existsSync(f.path) ? await manager.facts(f.path) : null, brief: manager.brief(key), briefing: manager.busy.has(key), code: (c => c && { ...c, at: undefined })(codeOf(f)), boost: boostView(boosts.get(key)), board: (b => ({ ...b, tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })) }))(team.board(key)), reviews: review.of(key), level: team.level(key), theme: team.theme(key), access: access.floor(key), next: flag('demo') ? demoNext(f.name) : f.path ? upcoming.view(f.key) : null, talk: { now: talk.now(floorFacts(f, recent, now)), log: talk.log(key), busy: talk.busy(key) }, recent: recent.slice(0, 15).map(r => ({ id: path.basename(r.file, '.jsonl'), at: r.at, title: sessions.get(r.file)?.title || titleOf(r.file, r.size) })).filter(r => r.title), done: (l => l && { ...l, place: places.get(l.id) || undefined })(lastFinished(recent, now)), work };
 }
 function scan() {
   const now = Date.now();
@@ -671,7 +700,7 @@ function scan() {
     } else if (!sub) { const cwd = readCwd(file); if (cwd) floorFor(cwd, st.mtimeMs); }
   }
   for (const f of desk.folders()) if (fs.existsSync(f.path)) floorFor(f.path, f.at);
-  scanHome(now); shipTick(now); wakeBoosts(now); if (!flag('demo')) { team.tick(now); persist(); } team.crowd([...sessions.values()].filter(s => s.floor && !s.sub && ['working', 'thinking'].includes(s.status(now))).length);
+  scanHome(now); shipTick(now); if (!flag('demo')) for (const f of floors.values()) if (managed(f) && upcoming.has(f.key) && !isRemoved(f)) upcoming.tick(f.key, f.path, now); wakeBoosts(now); if (!flag('demo')) { team.tick(now); persist(); } team.crowd([...sessions.values()].filter(s => s.floor && !s.sub && ['working', 'thinking'].includes(s.status(now))).length);
   for (const file of sessions.keys()) if (!fs.existsSync(file)) sessions.delete(file);
   for (const r of requests.values()) { // answered in Claude Code itself: the step has moved on
     const s = [...sessions.values()].find(s => s.request?.() === r); if (!s) continue;
@@ -683,7 +712,7 @@ function scan() {
     nudge, version: VERSION, demo: flag('demo'), canRun: runner.ready(), health: flag('demo') ? DEMO_HEALTH(now) : health.view(now), format: transcript.drift(), today: tokensToday(now), night: team.night(), trophies: team.cabinet().filter(t => t.at).map(t => t.id), ceoTheme: team.theme('#ceo'), access: access.all(), coins: team.coins(), missions: team.missions(), notices, found: projectRoots.some(r => fs.existsSync(r)), watching: projectRoots,
     removed: Object.entries(removed()).map(([key, r]) => ({ key, name: r.name, path: r.path, at: r.at })).sort((a, b) => b.at - a.at),
     projects: [...floors.values()].filter(f => !isRemoved(f)).sort((a, b) => b.last - a.last).map(f => ({
-      key: f.key, name: f.name, path: f.path, last: f.last, board: team.counts(f.key), level: team.level(f.key), theme: team.theme(f.key), things: team.things(f.key), access: access.floor(f.key), reviews: review.waiting(f.key), ship: (c => c ? { ask: c.ask, at: c.at } : undefined)(codeOf(f)), briefing: manager.busy.has(f.key), boost: flag('demo') ? DEMO_BOOST(f, live) : boostView(boosts.get(f.key)),
+      key: f.key, name: f.name, path: f.path, last: f.last, board: team.counts(f.key), level: team.level(f.key), theme: team.theme(f.key), things: team.things(f.key), access: access.floor(f.key), reviews: review.waiting(f.key), ship: (c => c ? managed(f) ? (v => ({ ask: ['ready', 'untested'].includes(v.state) ? 1 : 0, at: c.at, next: v.state, n: v.n, tree: v.tree }))(upcoming.view(f.key)) : { ask: c.ask, at: c.at } : undefined)(codeOf(f)), briefing: manager.busy.has(f.key), boost: flag('demo') ? DEMO_BOOST(f, live) : boostView(boosts.get(f.key)),
       agents: live.filter(s => s.floor === f).sort((a, b) => a.started - b.started).map(s => s.view(now)),
     })),
   };
@@ -761,7 +790,8 @@ server.listen(PORT, '127.0.0.1', () => {
     const b = boosts.get(k); if (!b || b.state === 'ended') return '';
     if (soft && runner.active(b.id)) { b.state = 'ended'; b.why = 'The night was over.'; notice(`Boost on ${floorName(k)} ends after this round. The night was over.`); return b.id; }
     endBoost(b, 'The night was over.'); return '';
-  }, limit: () => health.view(Date.now()).limit, tokens: () => [...sessions.values()].reduce((n, s) => n + (s.tokens || 0), 0), notice, name: floorName, stop: id => { if (runner.active(id)) runner.stop(id); } }); team.recover(); review.init({ notice });
+  }, collected: k => upcoming.on(k) && !flag('demo'), limit: () => health.view(Date.now()).limit, tokens: () => [...sessions.values()].reduce((n, s) => n + (s.tokens || 0), 0), notice, name: floorName, stop: id => { if (runner.active(id)) runner.stop(id); } }); team.recover(); review.init({ notice });
+  upcoming.init(HOME, { launch, notice, name: floorName, changed: () => { nudge++; soon(); }, sync: l => { for (const p of l) if (p.agent) team.ready(p.agent, p.state === 'in'); }, active: a => !!a && (runner.active(a) || preparing.has(a) || finishing.has(a)), space: a => workspace.of(a), saved: w => workspace.saved(w), rule: id => policy.rules().find(r => r.id === id)?.do, sandboxed: k => sandbox.of(k).on, landed: (k, agents) => { team.shipped(agents); team.earn(k, 40, 'reviews'); } });
   if (!flag('demo')) {
     const was = JSON.parse(JSON.stringify(store.get('live', {}))); // before persist() writes the new, empty state
     review.recover().catch(e => console.error('Review recovery: ' + e.message)).then(() => restore(was)).catch(e => notice('Couldn’t restore what was running before: ' + e.message));

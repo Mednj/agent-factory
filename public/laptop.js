@@ -113,7 +113,7 @@ function draw(d) {
   side(d);
 }
 let placeSig = ''; function where(p, floor) { // under the title: is this work really in production? From git, not from what the agent says
-  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : 'manager:code', b = el('button', p.ask ? 'yes' : '', !p.ask ? 'See the branches' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
+  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : ['next', 'out'].includes(p.code) ? 'manager' : 'manager:code', b = el('button', p.ask ? 'yes' : '', ['next', 'out'].includes(p.code) ? 'See the next version' : !p.ask ? 'See the manager' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
 }
 let sideSig = '';
 function side(d) {
