@@ -69,7 +69,13 @@ Click the manager and you get one big chat. Tabs at the top hold the rest: **Cha
 
 **Connected apps are off by default.** Agents start without your claude.ai apps (Notion, Gmail and so on), because those add thousands of tokens to every step. If a floor needs them, switch them on under **Settings**, **Technical details**.
 
-**Attach files.** Press **+ Attach** next to the message box, drop files on the conversation, or paste a picture, also with your very first message. Pictures (PNG, JPG, GIF, WebP), PDFs and documents (Word, Excel, PowerPoint, OpenDocument, text, Markdown, CSV) can go, up to 20 MB each and 10 per message. You see them before you send and can remove one; afterwards they stay in the conversation. The manager looks at them before it answers, and the work it starts gets the same files. **Work chat**, next to the tabs, opens the conversation that does the work.
+**Attach files.** Press **+ Attach** next to the message box, drop files on the conversation, or paste a picture, also with your very first message. Pictures (PNG, JPG, GIF, WebP), PDFs and documents (Word, Excel, PowerPoint, OpenDocument, text, Markdown, CSV) can go, up to 20 MB each and 10 per message. You see them before you send and can remove one; afterwards they stay in the conversation. The manager looks at them before it answers, and the work it starts gets the same files.
+
+**The work chat.** Press **Work chat**, next to the tabs, to open the conversation that does the work. You see what it is doing right now, what it says, the files it changed and any helpers. You can write to it while it works, also with files: it gets your message when it finishes its turn. **← Back to the manager chat** brings you back.
+
+![The work chat: the manager carrying out a goal step by step, with the files it changed on the right and the box to write, attach files or stop it below](docs/work-chat.png)
+
+*The work chat while the manager works on a goal, on an invented project from the demo.*
 
 **Documents.** When you ask for a file, such as a CV, a PDF or a report, there is nothing to deploy. The chat says it is done and gives you the file, and it is saved in your real project folder, also when the project keeps such files out of its history. A different file of yours with the same name is never overwritten.
 
