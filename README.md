@@ -59,11 +59,15 @@ Click a desk or an agent to read its conversation, live. Steps are grouped so yo
 
 ### The manager
 
-Each floor's manager knows what the project is, where it stands in git, and who does what. The facts come from the project's files and git, so they cost no tokens. The buttons start common jobs: brief me, run and fix the tests, review the code, improve the README, or open Claude Code in a terminal.
+The manager opens with **where we are now**: who waits for your answer, who stopped and where that work really is, who is working on what, and what needs your permission, each with its button. These facts come from the project's files and git, so they cost no tokens. The buttons start common jobs: brief me, run and fix the tests, review the code, improve the README, or open Claude Code in a terminal.
+
+**Talk to the manager.** Ask anything, by typing or by voice: how the work is going, what an agent did, what to do next. With each question it gets the facts of the whole floor (agents, task board, reviews and git) and it may read files of the project, with the Sonnet model. It can't change anything. What it proposes, such as a merge, a commit, a message to an agent or a new task, becomes a button, and nothing happens until you click it.
+
+**Branches** shows a tree of what is in `main` and what is not: files not committed, branches only on this computer, branches pushed but not merged. You commit, push and merge from there. The factory asks git, not the agent: an agent only shows **Done, live** when GitHub reports a production deployment that contains its work (this needs the `gh` command, signed in, and a project that reports deployments to GitHub). Otherwise it says where the work is. A merge never forces anything, stops at conflicts, and leaves your unsaved files alone. The factory doesn't run your tests before a merge.
 
 The manager also shows the floor's workload: what is waiting, what waits for your check, how long tasks take, and how far each goal is. Under **Plan a goal**, write what you want to reach: the manager reads the project (read-only, with the small Haiku model, like a briefing) and splits it into 2 to 8 tasks in order, each with its type, priority and the checks that say it is done. Untick what you don't want, then put the rest on the board in one click. Nothing starts until you say so.
 
-![The manager of web-shop: what the project is, its last change, who does what, and actions for the floor](docs/manager.png)
+![The manager of web-shop](docs/manager.png)
 
 ### The task board and the review desk
 
@@ -149,6 +153,8 @@ flowchart LR
 | `review.js` | Before and after pictures of the project in git, diff, keep, undo, commit. The pictures are kept by refs under `refs/agent-factory/`, so `git gc` can't delete them. A commit is refused if the files changed since you reviewed them |
 | `transcript.js` | Reads Claude Code's session files and stream output, which are internal formats, into one stable shape. Tested versions and samples are in `test/fixtures` |
 | `manager.js` | What each floor's manager knows, from the project's files and git |
+| `ship.js` | Where finished work really is, from git and GitHub, and your commit, push and merge clicks |
+| `talk.js` | The conversation with a floor's manager |
 | `access.js` | Full access: what was approved in your name, and taking it back |
 | `policy.js` | The rules: allow, ask or never, for each kind of step |
 | `sandbox.js` | The Docker sandbox: runs an agent's commands in a container that sees only its workspace |
@@ -170,6 +176,7 @@ Press **?** in the game for a description of every mode. In short:
 - **Task board:** agents take your tasks one by one.
 - **Boost:** one agent works toward a goal, round after round, at most 60.
 - **Night shift:** the same between two times you choose, with a report. The computer must stay on and awake.
+- **Talk to a floor's manager** about everything that happens there, and give your permission to commit, push or merge.
 - **Review desk:** see what an agent changed, then keep, undo or commit it. Needs git.
 - **New project:** open a folder, create one, or clone from GitHub.
 - **Remove a floor:** at its manager. It only leaves the building: project files, chats, board and level stay. Bring it back from the CEO office, under **New project**.

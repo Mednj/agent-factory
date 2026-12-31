@@ -1,7 +1,8 @@
-// The project card: when you step onto a floor, it says which project this is and what was last finished here.
+// The project card: when you step onto a floor, it says which project this is and what was last worked on here.
 import { goTo, project, floorNo } from './game.js';
 import { ago } from './panels.js';
 import { nameOf } from './names.js';
+import { placeTag } from './ship.js';
 
 const box = document.getElementById('intro');
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x != null && x !== '')); return e; };
@@ -25,12 +26,12 @@ function draw() {
   const s = JSON.stringify([key, open, label, p.name, p.level?.n, d && [about, f?.stack, done, todo, commit, b?.status], need, busy, agents.length]); if (s === sig) return; sig = s;
   box.classList.toggle('open', open); box.hidden = false;
   if (!open) { // folded: one line that still names the project and its latest result
-    box.replaceChildren(button(el('span', '', el('strong', '', p.name), done ? el('span', 'dim', ' · last done: ' + done.title) : null, ' ▸'), () => { open = true; sig = ''; draw(); }, 'fold'));
-    box.firstChild.title = 'Show what this project is and what was last finished'; return;
+    box.replaceChildren(button(el('span', '', el('strong', '', p.name), done ? el('span', 'dim', ' · last worked on: ' + done.title) : null, ' ▸'), () => { open = true; sig = ''; draw(); }, 'fold'));
+    box.firstChild.title = 'Show what this project is and what was last worked on'; return;
   }
-  const now = [need ? `${need} need${need > 1 ? '' : 's'} you` : '', busy ? `${busy} working` : '', !need && !busy ? (agents.length ? 'everyone has finished' : 'nobody at a desk') : '', todo ? `${todo} task${todo > 1 ? 's' : ''} on the board` : '', d?.reviews?.filter(r => r.status === 'open').length ? 'changes to review' : ''].filter(Boolean).join(' · ');
+  const now = [need ? `${need} need${need > 1 ? '' : 's'} you` : '', busy ? `${busy} working` : '', !need && !busy ? (agents.length ? 'everyone has stopped' : 'nobody at a desk') : '', todo ? `${todo} task${todo > 1 ? 's' : ''} on the board` : '', p.ship?.ask ? `${p.ship.ask} not in main` : '', d?.reviews?.filter(r => r.status === 'open').length ? 'changes to review' : ''].filter(Boolean).join(' · ');
   const last = !d ? el('p', 'dim', 'Looking at the latest work…')
-    : done ? el('div', 'last', el('h3', '', 'Last finished ', el('small', '', ago(done.at) + ' · ' + nameOf(done))), el('strong', '', done.title), done.said ? el('p', 'said', done.said) : null, button('Read the whole conversation', () => goTo(key, done.id), 'link'))
+    : done ? el('div', 'last', el('h3', '', 'Last worked on ', el('small', '', ago(done.at) + ' · ' + nameOf(done))), el('strong', '', done.title), done.place && done.place.code !== 'none' ? el('p', '', placeTag(done.place), done.place.text) : null, done.said ? el('p', 'said', done.said) : null, button('Read the whole conversation', () => goTo(key, done.id), 'link'))
       : commit ? el('div', 'last', el('h3', '', 'Last change ', el('small', '', ago(commit.at))), el('strong', '', commit.text))
         : el('p', 'dim', 'Nothing has been finished on this floor yet.');
   box.replaceChildren(...[

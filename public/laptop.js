@@ -8,13 +8,15 @@ import { say, hush, speaking, canSpeak } from './voice.js';
 import { nameOf } from './names.js';
 import { leaving } from './office.js';
 import { sure, diffView } from './panels.js';
+import { placeColor } from './ship.js';
 const $ = id => document.getElementById(id), el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s != null) e.textContent = s; return e; };
 let id = null, seen = new Map(), busy = false, again = false, data = null, aloud = false, spokeAt = 0, askedAt = 0, used = '', steps = false;
 export const laptopAgent = () => id, laptopData = () => data;
 const box = compose($('l-text'), { floor: () => data?.floor, box: $('laptop').querySelector('.screen'), spoken: () => { aloud = true; } }), mode = el('select'); mode.append(...MODES.map(([v, t]) => { const o = el('option', '', t); o.value = v; return o; })); mode.setAttribute('aria-label', 'Permissions'); const tellMode = () => { mode.title = MODES.find(m => m[0] === mode.value)[2]; }; mode.onchange = () => { tellMode(); hint(mode.title); }; tellMode(); box.el.querySelector('.tools').prepend(mode); $('l-box').append(box.el);
+let ready = null; export const draft = (a, text) => { ready = { a, text }; }; // words the manager proposed: they wait in the box until you send them
 export function openLaptop(a) {
-  if (id === a) return; hush(); aloud = false; id = a; data = null; used = ''; $('l-text').value = ''; box.reset(); hint(''); $('l-ask').hidden = true; $('l-ask').dataset.id = ''; seen.clear(); $('l-feed').replaceChildren(); $('l-side').replaceChildren(); $('l-queue').hidden = true; $('l-title').textContent = 'Opening…'; $('l-now').textContent = ''; $('l-status').textContent = '';
-  if (!$('laptop').open) $('laptop').showModal(); $('laptop').focus(); refreshLaptop();
+  if (id === a) return; hush(); aloud = false; id = a; data = null; used = ''; $('l-text').value = ''; box.reset(); hint(''); $('l-ask').hidden = true; $('l-ask').dataset.id = ''; seen.clear(); $('l-feed').replaceChildren(); $('l-side').replaceChildren(); $('l-place').hidden = true; $('l-queue').hidden = true; $('l-title').textContent = 'Opening…'; $('l-now').textContent = ''; $('l-status').textContent = '';
+  if (ready?.a === a) $('l-text').value = ready.text; ready = null; if (!$('laptop').open) $('laptop').showModal(); $('laptop').focus(); refreshLaptop();
 }
 export function closeLaptop() { if (id) hush(); id = null; if ($('laptop').open) $('laptop').close(); }
 $('laptop').addEventListener('close', () => { if (id) leaveLaptop(); });
@@ -27,7 +29,7 @@ export async function refreshLaptop() {
   if (!id) return; if (busy) { again = true; return; } busy = true; const want = id;
   try {
     const r = await fetch('/agent?id=' + encodeURIComponent(want));
-    if (want === id) { if (r.ok) draw(await r.json()); else { $('l-status').textContent = 'Gone'; $('l-now').textContent = 'This agent left the building.'; if (!data) $('l-title').textContent = 'Agent'; data = null; controls(); } }
+    if (want === id) { if (r.ok) draw(await r.json()); else { $('l-place').hidden = true; $('l-status').textContent = 'Gone'; $('l-now').textContent = 'This agent left the building.'; if (!data) $('l-title').textContent = 'Agent'; data = null; controls(); } }
   } catch { } busy = false; if (again || want !== id) { again = false; refreshLaptop(); }
 }
 const hint = (s, bad) => { $('l-hint').textContent = s; $('l-hint').className = bad ? 'bad' : ''; };
@@ -98,7 +100,7 @@ function blocks(ev, over) {
 }
 function draw(d) {
   const first = !data, stick = first || atEnd(), was = data; data = d; const [name, color] = STATUS[d.status], title = `${nameOf(d)}: ${plain(d.title)}`;
-  $('l-title').textContent = title; $('l-title').title = title; $('l-status').textContent = name; $('l-status').style.setProperty('--c', color); now(); ask(d.ask, d); controls();
+  $('l-title').textContent = title; $('l-title').title = title; $('l-status').textContent = d.place?.label || name; $('l-status').style.setProperty('--c', d.place ? placeColor(d.place) : color); where(d.place, d.floor); now(); ask(d.ask, d); controls();
   const u = JSON.stringify(d.used || {}); if (u !== used) { used = u; box.use(d.used); if (d.used?.mode) { mode.value = d.used.mode; tellMode(); } }
   const bl = blocks(d.events, rest(d)), live = new Set(bl.map(b => b.k)); for (const [k, o] of seen) if (!live.has(k)) { o.node.remove(); seen.delete(k); }
   for (const b of bl) {
@@ -109,6 +111,9 @@ function draw(d) {
   if (aloud && askedAt && rest(d)) { const e = d.events.findLast(e => e.kind === 'say'); if (e && e.ts > askedAt && e.ts !== spokeAt) { spokeAt = e.ts; askedAt = 0; aloud = false; say(e.text); } }
   const q = $('l-queue'); q.hidden = !d.queue?.length; q.replaceChildren(...(d.queue || []).map((m, n) => { const r = el('div', 'chip'), x = el('button', '', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Remove this message'); x.onclick = () => send('unqueue', { id, n }); r.append(el('small', '', 'Next: '), el('span', '', plain(m.text).slice(0, 120) + (m.files ? ` (${m.files} files)` : ''))); if (rest(d) && !d.here) { const b = el('button', '', 'Send now'); b.type = 'button'; b.onclick = () => send('sendnow', { id }); r.append(b); } r.append(x); return r; }));
   side(d);
+}
+let placeSig = ''; function where(p, floor) { // under the title: is this work really in production? From git, not from what the agent says
+  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : 'manager:code', b = el('button', p.ask ? 'yes' : '', !p.ask ? 'See the branches' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
 }
 let sideSig = '';
 function side(d) {

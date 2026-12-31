@@ -4,7 +4,7 @@ import { THEMES } from './themes.js';
 export const cv = document.getElementById('game'), g = cv.getContext('2d', { alpha: false });
 export const V = { S: 2, W: 0, H: 0, TOP: 0, F: 1 }; // scale, size, height of the top bar, text size
 export const still = matchMedia('(prefers-reduced-motion: reduce)');
-export const STATUS = { working: ['Working', '#7fd06a'], thinking: ['Thinking', '#7fb2ff'], waiting: ['Needs you', '#ffc44d'], done: ['Finished', '#8fe0cf'], asleep: ['Asleep', '#a39ba8'] };
+export const STATUS = { working: ['Working', '#7fd06a'], thinking: ['Thinking', '#7fb2ff'], waiting: ['Needs you', '#ffc44d'], done: ['Stopped', '#8fe0cf'], asleep: ['Asleep', '#a39ba8'] };
 export const GLOW = { edit: '#ff9f50', read: '#64b4ff', run: '#7fe06a', web: '#c78aff', agent: '#ff86c0', plan: '#ffe07a', ask: '#ffc44d', other: '#7fe0d8', think: '#8fa6c8' };
 export const TOOL = { edit: 'Editing files', read: 'Reading', run: 'Running a command', web: 'On the web', agent: 'Sending a helper', plan: 'Planning', ask: 'Asking you', other: 'Using a tool', think: 'Thinking' };
 const HAIRS = ['bun', 'crop', 'curls', 'long', 'messy', 'mop', 'ponytail', 'shaggy', 'side_part'], HAIR = ['#140a06', '#2a1a0e', '#523210', '#8a5a36', '#c7a34a', '#d86832', '#7a3210', '#a8a8b0'], SKIN = ['#f4c79a', '#e0a870', '#b88050', '#8a5a36', '#c89a64'];
@@ -72,6 +72,7 @@ export function bubble(a, x, y, t) {
   const st = a.status, up = still.matches ? 0 : Math.round(Math.sin(t * 5) * 1.5);
   if (st === 'waiting') { rect(x - 6, y - 14 + up, 12, 13, '#16121a'); rect(x - 5, y - 13 + up, 10, 11, '#ffc44d'); rect(x - 1, y - 11 + up, 2, 5, '#2a1c00'); rect(x - 1, y - 5 + up, 2, 2, '#2a1c00'); }
   else if (st === 'thinking') { rect(x - 8, y - 11, 16, 9, '#16121a'); rect(x - 7, y - 10, 14, 7, '#dfe6f2'); const n = still.matches ? 3 : Math.floor(t * 3) % 4; for (let i = 0; i < n; i++) rect(x - 5 + i * 4, y - 7, 2, 2, '#4a5a78'); }
+  else if (st === 'done' && a.place?.ask) { rect(x - 6, y - 13 + up, 12, 12, '#16121a'); rect(x - 5, y - 12 + up, 10, 10, '#ffc44d'); rect(x - 1, y - 10 + up, 2, 7, '#2a1c00'); for (const [i, j] of [[-2, -9], [1, -9], [-3, -8], [2, -8]]) rect(x + i, y + j + up, 1, 2, '#2a1c00'); } // an arrow up: this work still has to go to main
   else if (st === 'done') { rect(x - 6, y - 12, 12, 10, '#16121a'); rect(x - 5, y - 11, 10, 8, '#8fe0cf'); for (const [i, j] of [[-3, -7], [-2, -6], [-1, -5], [0, -6], [1, -7], [2, -8], [3, -9]]) rect(x + i, y + j, 1, 2, '#123a34'); }
   else if (st === 'asleep') { const p = still.matches ? .4 : t * .6 % 1; g.globalAlpha = 1 - p * .8; text('z', x + 4 + p * 6, y - 2 - p * 12, '#d8d0e0', { px: 14 }); g.globalAlpha = 1; }
 }

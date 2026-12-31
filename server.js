@@ -5,7 +5,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript');
+const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk');
 
 const argv = process.argv.slice(2);
 const flag = n => argv.includes('--' + n);
@@ -222,13 +222,13 @@ class Session {
     return 'thinking';
   }
   view(now) {
-    const status = this.status(now), req = this.request(), ask = req ? { text: req.label, cls: kindOf(req.tool), ts: req.at } : this.asking(), p = ask || [...this.pending.values()].pop(), lastSay = this.events.findLast?.(e => e.kind === 'say');
+    const place = this.sub ? null : places.get(this.id), status = this.status(now), req = this.request(), ask = req ? { text: req.label, cls: kindOf(req.tool), ts: req.at } : this.asking(), p = ask || [...this.pending.values()].pop(), lastSay = this.events.findLast?.(e => e.kind === 'say');
     const doing = p ? (status === 'waiting' && p.cls !== 'ask' ? 'Needs your approval: ' : '') + p.text : status === 'thinking' ? 'Thinking…' : status === 'done' || status === 'asleep' ? oneLine(plain(lastSay?.text || 'Finished'), 140) : 'Working…';
     return {
       id: this.id, sub: !!this.sub, parent: this.sub?.parent || null, role: this.role || '',
       title: this.title || this.firstPrompt || (this.sub ? 'Helper' : 'New session'),
       status, doing, cls: p?.cls || (status === 'thinking' ? 'think' : ''), since: p ? p.ts : this.last, started: this.started, exact: !!ask, here: runner.active(this.id), fromHere: runner.runs.has(this.id),
-      model: this.model, tokens: this.tokens, tools: this.tools,
+      place: place && ['done', 'asleep'].includes(status) ? place : undefined, model: this.model, tokens: this.tokens, tools: this.tools,
       tasks: [this.tasks.filter(t => t.status === 'completed').length, this.tasks.length],
     };
   }
@@ -355,6 +355,28 @@ function card(r) { // show the whole request, never a shortened one: this is wha
   const where = { session: 'for this agent', localSettings: 'in this project', projectSettings: 'in this project, for everyone who uses it', userSettings: 'in all your projects' };
   return { id: r.id, tool: r.tool, label: r.label, always: r.suggest.map(s => s.rules.map(x => x.toolName + (x.ruleContent ? `(${x.ruleContent})` : '')).join(', ') + ' ' + (where[s.destination] || '')).join('; '), questions: q, detail: q ? '' : ['Bash', 'PowerShell'].includes(r.tool) && typeof i.command === 'string' ? i.command + (Object.keys(i).some(k => !['command', 'description'].includes(k)) ? '\n\n' + JSON.stringify({ ...i, command: undefined, description: undefined }) : '') : r.tool === 'ExitPlanMode' && i.plan ? String(i.plan) : JSON.stringify(i, null, 2).replace(/\\n/g, '\n') };
 }
+/* ---------- where finished work really is (ship.js) ---------- */
+const places = new Map(), shipped = new Map(), spaces = new Map(); let looking = false; // agent id -> place; floor key -> when we looked; floor key -> agents' own workspaces with work in them
+ship.own = dir => { const l = workspace.all().filter(w => w.status === 'open'); return { dirs: new Set(l.map(w => path.normalize(w.path))), branches: new Set(l.map(w => w.branch)) }; };
+async function whereIs(s, f) {
+  const put = p => { if (p) places.set(s.id, p); return p; }, w = workspace.all().find(w => w.agent === s.id), P = (code, label, text, ask = false) => ({ code, label, text, ask });
+  if (w?.status === 'open') { const n = (await workspace.list(f.key)).find(x => x.agent === s.id)?.files || 0; if (n) return put(P('space', 'Not in your project', `${n} changed file${n > 1 ? 's are' : ' is'} only in this agent’s own workspace. Bring ${n > 1 ? 'them' : 'it'} into your project at the review desk.`, true)); }
+  const home = x => { if (!w) return x; const r = path.relative(w.path, x); return r.startsWith('..') || path.isAbsolute(r) ? x : path.join(w.top, r); }, seen = review.touched(s.id), gone = new Set(seen.undone.map(home)), files = [...new Set([...seen.files, ...[...s.files.keys()].map(x => path.resolve(s.cwd || f.path, x))].map(home))].filter(x => !gone.has(x) || seen.files.some(y => home(y) === x));
+  if (!files.length && gone.size) return put(P('none', 'Undone', 'You undid its changes.')); if (w?.status === 'closed' && !w.brought) return put(P('none', 'Thrown away', 'You threw its workspace away, so none of its changes are in your project.'));
+  return put(await ship.place(f.path, { cwd: w ? w.top : s.cwd, files, since: Math.min(s.started || Date.now(), seen.at || Infinity) - 5000, branch: w ? '' : s.branch }));
+}
+async function lookAt(f, fetch) {
+  shipped.set(f.key, Date.now()); const s = await ship.look(f.path, { fetch }); spaces.set(f.key, (await workspace.list(f.key)).filter(w => w.files && !w.busy).map(w => ({ agent: w.agent, title: w.title, files: w.files, at: w.at })));
+  for (const a of [...sessions.values()]) if (a.floor === f && !a.sub && a instanceof Session && ['done', 'asleep'].includes(a.status(Date.now())) && !a.gone(Date.now())) await whereIs(a, f); shipped.set(f.key, Date.now()); soon(); return s;
+}
+const codeOf = f => { if (flag('demo')) return require('./demo').code(f.name); const s = f.path && ship.last(f.path); if (!s) return null; const l = spaces.get(f.key) || []; return { ...ship.view(s), spaces: l, ask: (s.ask || 0) + l.length }; };
+function shipTick(now) { // one project at a time: soon after something happened there, otherwise every 5 minutes
+  if (looking || flag('demo')) return; const f = [...floors.values()].filter(f => f.path && !isRemoved(f) && fs.existsSync(f.path)).map(f => [f, shipped.get(f.key) || 0]).filter(([f, at]) => now - at > 5 * MIN || (f.last > at - 3000 && now - at > 15e3)).sort((a, b) => a[1] - b[1])[0]?.[0]; if (!f) return;
+  looking = true; const old = ship.last(f.path); lookAt(f, !old || now - old.fetched > 15 * MIN).catch(e => console.error(`${f.name}: ${e.message}`)).finally(() => { looking = false; });
+}
+async function tellWhere(id, floor) { // an agent stopped: say at once if its work still needs you
+  const f = [...floors.values()].find(f => f.key === floor), s = byId(id); if (!f?.path || !s) return; await lookAt(f, true); const p = await whereIs(s, f); soon(); if (p?.ask) notice(`${f.name}: “${cut(oneLine(plain(s.title || s.firstPrompt || 'An agent'), 100), 70)}” has stopped, but it is not in production. ${p.text}`);
+}
 const notices = [];
 const notice = (text, kind) => { notices.push({ id: crypto.randomUUID(), text: cut(text, 500), kind }); if (notices.length > 5) notices.shift(); soon(); };
 // proves an order comes from your factory window. It is kept in your factory folder so a bookmark keeps working after a restart.
@@ -389,7 +411,7 @@ async function launch({ floor, text, mode, model, effort, files, title, done, id
     const kept = desk.remember(id, { dirs, mode, model: model || '', effort: effort || '' });
     runner.run({ id, cwd: cwd || f.path, text: String(text), mode, model, effort, dirs: kept.dirs, resume, done: r => {
       finishing.set(id, floor); if (sandbox.of(floor).on) sandbox.clean(id); if (!done && !r.ok && !r.stopped && !r.limited) notice('An agent stopped with a problem: ' + (r.why || 'no details given')); if (r.ok) team.earn(floor, 10, 'turns');
-      review.end(id).finally(() => { finishing.delete(id); done?.(r); if (!r.limited && (r.ok || r.stopped)) next(id); soon(); });
+      review.end(id).finally(() => { finishing.delete(id); done?.(r); if (!r.limited && (r.ok || r.stopped)) next(id); if (r.ok) tellWhere(id, floor).catch(() => { }); soon(); });
     } }); runner.runs.get(id).floor = floor;
   } catch (e) { review.end(id); throw e; } return id;
 }
@@ -420,7 +442,7 @@ function round(b) {
     soon();
   } }); runner.runs.get(b.id).floor = b.floor;
 }
-function endBoost(b, why) { b.state = 'ended'; b.why = why; if (runner.active(b.id)) runner.stop(b.id); else review.end(b.id); const f = [...floors.values()].find(f => f.key === b.floor); notice(`Boost on ${f?.name || 'a project'} ended. ${why}`); }
+function endBoost(b, why) { b.state = 'ended'; b.why = why; if (runner.active(b.id)) runner.stop(b.id); else review.end(b.id); const f = [...floors.values()].find(f => f.key === b.floor); notice(`Boost on ${f?.name || 'a project'} ended. ${why}`); if (f) setTimeout(() => tellWhere(b.id, b.floor).catch(() => { }), 3000).unref(); }
 function wakeBoosts(now) { for (const b of boosts.values()) if (b.state === 'paused' && now >= b.back) try { round(b); } catch (e) { endBoost(b, e.message); } }
 // Durable state. Boosts and waiting messages live in memory here, so they are also written to disk whenever they change,
 // and a crash or restart doesn't lose them. Open reviews (review.js), the board and the night shift (team.js) keep their own files.
@@ -469,6 +491,12 @@ const ACTIONS = {
   },
   theme: ({ floor, theme }) => (team.setTheme(floor === '#ceo' ? floor : known(floor), theme), {}), party: () => (team.count('party'), {}),
   async brief({ floor }) { const f = real(floor); const t = manager.write(f.key, f.path, health.limit); soon(); return { brief: await t }; },
+  async talk({ floor, text }) { // a question for the floor's manager; the answer lands in the conversation
+    const f = flag('demo') ? [...floors.values()].find(f => f.key === known(floor)) : real(floor), now = () => { nudge++; soon(); };
+    if (flag('demo')) { talk.demo(f.key, text, floorFacts(f)); now(); return {}; }
+    await talk.ask(f.key, f.path, text, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now); return {};
+  },
+  talk_clear: ({ floor }) => (talk.clear(known(floor)), nudge++, {}),
   async boost({ floor, text, mode, until, resume, model, effort, files }) {
     const f = real(floor); if (!String(text || '').trim()) throw new Error('Write a goal for the boost.');
     if (['running', 'paused'].includes(boosts.get(f.key)?.state)) throw new Error('This floor is already boosted.');
@@ -477,6 +505,11 @@ const ACTIONS = {
     const b = { model, effort, dirs: got.dirs, floor: f.key, cwd: f.path, id: crypto.randomUUID(), goal: got.text, mode, until, resume: !!resume, round: 0, bad: 0, at: Date.now(), state: 'running', why: '', back: 0 };
     boosts.set(f.key, b); try { const name = 'Boost: ' + oneLine(b.goal, 120), w = await placeOf(f, b.id, name, false); if (w) b.cwd = w.path; await review.begin(f.key, b.id, name, b.cwd, w?.branch); if (b.state === 'running') round(b); } catch (e) { boosts.delete(f.key); throw e; } return { id: b.id };
   },
+  async ship({ floor, what, id, message }) { // commit, push or merge: only ever from your click
+    const f = real(floor); if (what !== 'ignore' && (busyFloor(f.key) || [...sessions.values()].some(s => s.floor === f && s instanceof Session && !workspace.of(s.id) && ['working', 'thinking', 'waiting'].includes(s.status(Date.now()))))) throw new Error('An agent is still working on this project. Wait until it has finished, or stop it first.');
+    const r = await ship.act(f.path, what, { id, message }); await lookAt(f, false); return r;
+  },
+  async ship_check({ floor }) { if (flag('demo')) return {}; for (const f of floor ? [real(floor)] : [...floors.values()].filter(f => f.path && !isRemoved(f) && fs.existsSync(f.path))) await lookAt(f, 'now'); return {}; },
   unboost({ floor }) { const b = boosts.get(floor); if (b) endBoost(b, 'You stopped it.'); return {}; },
   async broadcast({ list, text, mode, model, effort, files }) {
     if (!Array.isArray(list) || !list.length || list.length > 8) throw new Error('Choose between 1 and 8 projects.'); if (!String(text || '').trim()) throw new Error('Write what the agents should do.');
@@ -598,12 +631,31 @@ function lastFinished(recent, now) { // the newest piece of work on a floor that
     if (words || title) return { id: path.basename(r.file, '.jsonl'), at: s?.last || r.at, title: oneLine(String(title || '').replace(/<[^>]*(>|$)/g, ' '), 140) || 'Latest session', said: oneLine(plain(words), 600) };
   } return null;
 }
-async function floorDetail(key) {
-  const f = [...floors.values()].find(f => f.key === key); if (!f) return null; const now = Date.now(), recent = [];
+const tried = new Map(); // floor key -> when its page last asked GitHub
+const placed = new Map(); // agent id -> the look its place comes from
+function freshen(ids, f) { // agents that went home: their work can still wait for you, so look again when something changed
+  const at = ship.last(f.path)?.at; if (!at || flag('demo')) return; const l = [...new Set(ids)].filter(id => id && placed.get(id) !== at).slice(0, 12); if (!l.length) return; for (const id of l) placed.set(id, at);
+  (async () => { let changed = false; for (const id of l) { const s = byId(id); if (!(s instanceof Session) || s.sub) continue; const was = JSON.stringify(places.get(id)); await whereIs(s, f); changed ||= was !== JSON.stringify(places.get(id)); } if (changed) { nudge++; soon(); } })().catch(() => { });
+}
+let nudge = 0; // changes the snapshot, so open pages ask again
+function recentOf(f, now) { // the floor's sessions of the last days, newest first
+  const recent = [];
   for (const [file, sub] of transcripts()) if (!sub) try { const st = fs.statSync(file); if (now - st.mtimeMs < FLOOR_DAYS * 864e5) { const cwd = sessions.get(file)?.cwd || readCwd(file); if (cwd && floorFor(cwd, 0) === f) recent.push({ at: st.mtimeMs, file, size: st.size }); } } catch { }
-  recent.sort((a, b) => b.at - a.at);
+  return recent.sort((a, b) => b.at - a.at);
+}
+// Everything the manager knows when you talk to it (talk.js): who is here, who was here lately, tasks, reviews and git.
+function floorFacts(f, recent = recentOf(f, Date.now()), now = Date.now()) {
+  const here = [...sessions.values()].filter(s => s.floor === f && s.events.length && !s.gone(now) && !s.sub), ids = new Set(here.map(s => s.id)), b = team.board(f.key), t = health.state.limit;
+  const agents = here.map(s => { const v = s.view(now); return { id: s.id, chat: s instanceof Chat, status: v.status, title: oneLine(plain(v.title), 200), doing: v.doing, now: s.tasks.find(t => t.status === 'in_progress')?.text || '', tasks: v.tasks, files: [...s.files.keys()].slice(-6), last: s.last || now, place: v.place, said: oneLine(plain(s.events.findLast(e => e.kind === 'say')?.text || ''), 600) }; }).sort((a, b) => b.last - a.last).slice(0, 25);
+  for (const r of recent.slice(0, 14)) { const id = path.basename(r.file, '.jsonl'); if (ids.has(id) || agents.length > 30) continue; const title = sessions.get(r.file)?.title || titleOf(r.file, r.size); if (title) agents.push({ id, status: 'gone', title: oneLine(title, 200), last: r.at, place: places.get(id), said: oneLine(plain(lastWords(r.file, r.size)), 600) }); }
+  return { name: f.name, about: manager.brief(f.key)?.about || manager.about(f.path), agents, code: codeOf(f), tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })), reviews: review.of(f.key).filter(r => r.status === 'open'), boost: boostView(boosts.get(f.key)), limit: t?.until || 0 };
+}
+async function floorDetail(key) {
+  const f = [...floors.values()].find(f => f.key === key); if (!f) return null; const now = Date.now(), recent = recentOf(f, now);
+  if (!flag('demo') && f.path && fs.existsSync(f.path)) { const c = ship.last(f.path); if (!c) await lookAt(f, false); if ((!c || now - c.fetched > 5 * MIN) && now - (tried.get(key) || 0) > MIN) { tried.set(key, now); lookAt(f, true).catch(() => { }); } }
+  if (f.path) freshen([...recent.slice(0, 8).map(r => path.basename(r.file, '.jsonl')), ...team.board(key).tasks.filter(t => ['check', 'done', 'failed'].includes(t.status)).map(t => t.agent)], f);
   const work = [...sessions.values()].filter(s => s.floor === f && s.events.length && !s.gone(now) && !s.sub).map(s => ({ ...s.view(now), files: [...s.files.keys()].slice(-5), now: s.tasks.find(t => t.status === 'in_progress')?.text || '' }));
-  return { key, name: f.name, path: f.path, last: f.last, facts: flag('demo') ? { about: 'A small online shop used for this demo: customers browse products, fill a cart and follow their orders.', stack: ['Node.js', 'Docker'], branch: 'main', commits: [{ at: now - 42 * MIN, text: 'Fix the cart total on mobile' }], dirty: 3, github: '' } : f.path && fs.existsSync(f.path) ? await manager.facts(f.path) : null, brief: manager.brief(key), briefing: manager.busy.has(key), boost: boostView(boosts.get(key)), board: team.board(key), reviews: review.of(key), level: team.level(key), theme: team.theme(key), access: access.floor(key), recent: recent.slice(0, 15).map(r => ({ id: path.basename(r.file, '.jsonl'), at: r.at, title: sessions.get(r.file)?.title || titleOf(r.file, r.size) })).filter(r => r.title), done: lastFinished(recent, now), work };
+  return { key, name: f.name, path: f.path, last: f.last, facts: flag('demo') ? { about: 'A small online shop used for this demo: customers browse products, fill a cart and follow their orders.', stack: ['Node.js', 'Docker'], branch: 'main', commits: [{ at: now - 42 * MIN, text: 'Fix the cart total on mobile' }], dirty: 3, github: '' } : f.path && fs.existsSync(f.path) ? await manager.facts(f.path) : null, brief: manager.brief(key), briefing: manager.busy.has(key), code: (c => c && { ...c, at: undefined })(codeOf(f)), boost: boostView(boosts.get(key)), board: (b => ({ ...b, tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })) }))(team.board(key)), reviews: review.of(key), level: team.level(key), theme: team.theme(key), access: access.floor(key), talk: { now: talk.now(floorFacts(f, recent, now)), log: talk.log(key), busy: talk.busy(key) }, recent: recent.slice(0, 15).map(r => ({ id: path.basename(r.file, '.jsonl'), at: r.at, title: sessions.get(r.file)?.title || titleOf(r.file, r.size) })).filter(r => r.title), done: (l => l && { ...l, place: places.get(l.id) || undefined })(lastFinished(recent, now)), work };
 }
 function scan() {
   const now = Date.now();
@@ -619,7 +671,7 @@ function scan() {
     } else if (!sub) { const cwd = readCwd(file); if (cwd) floorFor(cwd, st.mtimeMs); }
   }
   for (const f of desk.folders()) if (fs.existsSync(f.path)) floorFor(f.path, f.at);
-  scanHome(now); wakeBoosts(now); if (!flag('demo')) { team.tick(now); persist(); } team.crowd([...sessions.values()].filter(s => s.floor && !s.sub && ['working', 'thinking'].includes(s.status(now))).length);
+  scanHome(now); shipTick(now); wakeBoosts(now); if (!flag('demo')) { team.tick(now); persist(); } team.crowd([...sessions.values()].filter(s => s.floor && !s.sub && ['working', 'thinking'].includes(s.status(now))).length);
   for (const file of sessions.keys()) if (!fs.existsSync(file)) sessions.delete(file);
   for (const r of requests.values()) { // answered in Claude Code itself: the step has moved on
     const s = [...sessions.values()].find(s => s.request?.() === r); if (!s) continue;
@@ -628,10 +680,10 @@ function scan() {
   }
   const live = [...sessions.values()].filter(s => s.floor && s.events.length && !s.gone(now));
   const out = {
-    version: VERSION, demo: flag('demo'), canRun: runner.ready(), health: flag('demo') ? DEMO_HEALTH(now) : health.view(now), format: transcript.drift(), today: tokensToday(now), night: team.night(), trophies: team.cabinet().filter(t => t.at).map(t => t.id), ceoTheme: team.theme('#ceo'), access: access.all(), coins: team.coins(), missions: team.missions(), notices, found: projectRoots.some(r => fs.existsSync(r)), watching: projectRoots,
+    nudge, version: VERSION, demo: flag('demo'), canRun: runner.ready(), health: flag('demo') ? DEMO_HEALTH(now) : health.view(now), format: transcript.drift(), today: tokensToday(now), night: team.night(), trophies: team.cabinet().filter(t => t.at).map(t => t.id), ceoTheme: team.theme('#ceo'), access: access.all(), coins: team.coins(), missions: team.missions(), notices, found: projectRoots.some(r => fs.existsSync(r)), watching: projectRoots,
     removed: Object.entries(removed()).map(([key, r]) => ({ key, name: r.name, path: r.path, at: r.at })).sort((a, b) => b.at - a.at),
     projects: [...floors.values()].filter(f => !isRemoved(f)).sort((a, b) => b.last - a.last).map(f => ({
-      key: f.key, name: f.name, path: f.path, last: f.last, board: team.counts(f.key), level: team.level(f.key), theme: team.theme(f.key), things: team.things(f.key), access: access.floor(f.key), reviews: review.waiting(f.key), briefing: manager.busy.has(f.key), boost: flag('demo') ? DEMO_BOOST(f, live) : boostView(boosts.get(f.key)),
+      key: f.key, name: f.name, path: f.path, last: f.last, board: team.counts(f.key), level: team.level(f.key), theme: team.theme(f.key), things: team.things(f.key), access: access.floor(f.key), reviews: review.waiting(f.key), ship: (c => c ? { ask: c.ask, at: c.at } : undefined)(codeOf(f)), briefing: manager.busy.has(f.key), boost: flag('demo') ? DEMO_BOOST(f, live) : boostView(boosts.get(f.key)),
       agents: live.filter(s => s.floor === f).sort((a, b) => a.started - b.started).map(s => s.view(now)),
     })),
   };
@@ -678,6 +730,7 @@ const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
   if (u.pathname === '/agent') {
     const s = byId(u.searchParams.get('id'));
     if (!s) { res.writeHead(404).end('{}'); return; }
+    if (s instanceof Session && !s.sub && s.floor?.path && !flag('demo')) (ship.last(s.floor.path) ? Promise.resolve() : lookAt(s.floor, false)).then(() => freshen([s.id], s.floor), () => { });
     res.writeHead(200, { 'Content-Type': TYPES['.json'] });
     res.end(JSON.stringify({ ...s.view(Date.now()), ask: s.request ? card(s.request()) : null, review: review.forAgent(s.id), used: (({ mode, model, effort }) => ({ mode, model, effort }))(desk.about(s.id)), access: access.until(s.id, s.floor?.key), accessBy: access.why(s.id, s.floor?.key), queue: (queues.get(s.id) || []).map(m => ({ text: m.text, files: m.files?.length || 0 })), floor: s.floor?.key, branch: s.branch || '', cwd: s.cwd || '', taskList: s.tasks.map(({ text, status }) => ({ text, status })), files: [...s.files].reverse().slice(0, 40), events: s.events }));
     return;
@@ -713,7 +766,7 @@ server.listen(PORT, '127.0.0.1', () => {
     const was = JSON.parse(JSON.stringify(store.get('live', {}))); // before persist() writes the new, empty state
     review.recover().catch(e => console.error('Review recovery: ' + e.message)).then(() => restore(was)).catch(e => notice('Couldn’t restore what was running before: ' + e.message));
     try { const mine = fs.readFileSync(path.join(__dirname, 'connect', 'hook.js')), copy = path.join(HOME, 'hook.js'); if (fs.existsSync(copy) && !fs.readFileSync(copy).equals(mine)) fs.writeFileSync(copy, mine); } catch { } // keep the connected hook up to date
-    manager.init(HOME); runner.init({ home: HOME, port: PORT, onChange: soon, notice, onLimit: health.limit, onInit: desk.learn }, () => health.init({ cfg: roots[0], home: HOME, changed: soon }));
+    manager.init(HOME); talk.init(HOME); runner.init({ home: HOME, port: PORT, onChange: soon, notice, onLimit: health.limit, onInit: desk.learn }, () => health.init({ cfg: roots[0], home: HOME, changed: soon }));
     const f = path.join(HOME, 'running.json'); fs.writeFileSync(f, JSON.stringify({ port: PORT }));
   }
   loop(); openBrowser(home);

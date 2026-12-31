@@ -82,6 +82,7 @@ const brief = r => ({ id: r.id, agent: r.agent, title: r.title, status: r.status
 Object.assign(exports, { keep, drop, REF });
 exports.of = floor => list().filter(r => r.floor === floor).slice(0, 12).map(brief);
 exports.forAgent = agent => { const r = list().find(r => r.agent === agent); return r ? brief(r) : null; };
+exports.touched = agent => { const l = list().filter(r => r.agent === agent && !r.demo && r.top), of = q => l.filter(q).flatMap(r => r.files.map(f => path.join(r.top, f.f))); return { files: of(r => r.status !== 'undone'), undone: of(r => r.status === 'undone'), at: Math.min(...l.map(r => r.at)) }; };
 exports.waiting = floor => list().filter(r => r.floor === floor && r.status === 'open').length;
 exports.since = t => list().filter(r => r.done >= t).map(r => ({ ...brief(r), floor: r.floor }));
 async function diffs(top, a, b, list) { // the text of each file's change, for the page

@@ -14,6 +14,7 @@ const CARRY = [path.join('.claude', 'settings.local.json'), 'CLAUDE.local.md'];
 exports.on = floor => !!data().floors[floor];
 exports.set = (floor, on) => { const d = data(); if (on) d.floors[floor] = true; else delete d.floors[floor]; save(); };
 exports.of = agent => data().list.find(w => w.agent === agent && w.status === 'open') || null;
+exports.all = () => data().list;
 exports.closed = agent => data().list.some(w => w.agent === agent && w.status === 'closed');
 const pick = agent => { const w = exports.of(agent); if (!w) throw new Error('This workspace was already thrown away.'); return w; };
 let queue = Promise.resolve(); const alone = f => queue = queue.catch(() => { }).then(f);

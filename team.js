@@ -59,7 +59,7 @@ exports.done = id => {
   const old = B().tasks.filter(x => x.floor === t.floor && x.status === 'done'); if (old.length > 200) { const gone = new Set(old.slice(0, old.length - 200)); B().tasks = B().tasks.filter(x => !gone.has(x)); } saveB(); // keep history small
 };
 exports.auto = (floor, on) => { B().auto[floor] = !!on; fails[floor] = 0; saveB(); };
-const TAIL = '\n\nWhen you finish, answer with a short summary in plain words: what you changed, how you tested it, and what I should check. Don\'t push, publish or deploy anything unless the task says so.';
+const TAIL = '\n\nWhen you finish, answer with a short summary in plain words: what you changed, how you tested it, and what I should check. Don\'t push, publish or deploy anything unless the task says so. Never call the work live or in production: say on which branch it is and whether it is committed.';
 const BACK = s => `I checked your work on this task and it isn't finished yet. Here is what I want changed:\n\n${s}\n\nFix this, test it again, then answer with a short summary of what you changed this time.`;
 const CHECKS = s => `\n\nThe task is done only when all of this is true:\n${s}`, CHECKED = '\n\nIn your summary, go through these checks one by one and say for each whether it is met, and how you know.';
 exports.prompt = (t, resume) => resume ? BACK(t.feedback) + (t.done ? CHECKS(t.done) + CHECKED : '')

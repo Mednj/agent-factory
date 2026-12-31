@@ -82,3 +82,12 @@ exports.start = port => {
   })();
   return root;
 };
+
+// what the branch tree shows in the demo
+const now = Date.now(), H = 36e5, b = (name, title, n, at, o) => ({ id: 'd-' + name, name, title, n, at: now - at * H, conflict: '', main: false, mixed: false, away: false, pushed: false, old: false, ask: true, ignored: false, ...o }), m = (id, title, at, from, live) => ({ id, title, at: now - at * H, from: from || '', merge: !!from, live, pr: 0 });
+const CODE = { git: true, main: 'main', remote: true, github: '', fetched: now, offline: '', live: { known: true, state: 'success' }, spaces: [], merged: [] };
+const SHIPS = {
+  'web-shop': { ...CODE, ask: 3, dirty: [{ id: 'd-f', branch: 'feature/paging', n: 2, files: ['src/api/orders.js', 'test/orders.test.js'], ask: true, folder: '' }], branches: [b('feature/paging', 'Add paging to the orders API', 3, 1, { fork: 1 }), b('feature/accents', 'Search ignores accents', 2, 5, { fork: 2, pushed: true })], tree: [m('9c1e2aa', "Merge branch 'fix/cart-total'", 1, 'fix/cart-total', false), m('77b0d31', 'Update the shipping prices', 8, '', true), m('5fa9c04', "Merge branch 'feature/footer'", 30, 'feature/footer', true), m('1d2e880', 'Add the product page', 60, '', true)], merged: ['fix/cart-total'] },
+  'api-gateway': { ...CODE, ask: 0, dirty: [], branches: [], tree: [m('e01b7c2', "Merge branch 'feature/keys'", 20, 'feature/keys', true), m('b7711f0', 'First version', 90, '', true)] },
+};
+exports.code = name => SHIPS[name] || null;

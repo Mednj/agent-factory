@@ -11,6 +11,7 @@ function intro(md) { // the first real paragraph of a README
 }
 const STACK = [['pom.xml', 'Java, Maven'], ['build.gradle', 'Gradle'], ['build.gradle.kts', 'Gradle'], ['package.json', 'Node.js'], ['requirements.txt', 'Python'], ['pyproject.toml', 'Python'], ['go.mod', 'Go'], ['Cargo.toml', 'Rust'], ['Dockerfile', 'Docker'], ['docker-compose.yml', 'Docker Compose'], ['main.tf', 'Terraform'], ['.github/workflows', 'GitHub Actions']];
 const kept = new Map();
+exports.about = dir => kept.get(dir)?.v.about || ''; // what the last look found, without looking again
 exports.facts = async dir => {
   const old = kept.get(dir); if (old && Date.now() - old.at < 15e3) return old.v;
   let pkg = {}; try { pkg = JSON.parse(read(dir, 'package.json', 2e5)); } catch { }
