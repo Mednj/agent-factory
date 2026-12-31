@@ -37,6 +37,8 @@ Then open <http://localhost:4747>. If the factory crashes, it restarts by itself
 
 ### A floor
 
+When you step onto a floor, a project card says what you are looking at: the project's name, what it is, the last task finished there with the agent's own summary, and who is busy now. Click the floor to fold it into a small tag, and click the tag to open it again.
+
 Agents come in by the elevator and sit down. Each one has a first name, always the same for the same conversation. The manager stands by the lounge, the task board and the review desk are at the front, and the TV on the wall shows your usage.
 
 ![The web-shop floor: four agents, the manager, the task board with 4 to do and 1 to check, the review desk with 1 to review, and the usage TV](docs/floor.png)
@@ -59,15 +61,21 @@ Click a desk or an agent to read its conversation, live. Steps are grouped so yo
 
 Each floor's manager knows what the project is, where it stands in git, and who does what. The facts come from the project's files and git, so they cost no tokens. The buttons start common jobs: brief me, run and fix the tests, review the code, improve the README, or open Claude Code in a terminal.
 
+The manager also shows the floor's workload: what is waiting, what waits for your check, how long tasks take, and how far each goal is. Under **Plan a goal**, write what you want to reach: the manager reads the project (read-only, with the small Haiku model, like a briefing) and splits it into 2 to 8 tasks in order, each with its type, priority and the checks that say it is done. Untick what you don't want, then put the rest on the board in one click. Nothing starts until you say so.
+
 ![The manager of web-shop: what the project is, its last change, who does what, and actions for the floor](docs/manager.png)
 
 ### The task board and the review desk
 
 Write down everything you want done. An agent takes one task at a time, and you check the result before it counts as done. With **Automatic** on, the next task starts as soon as the floor is free. It pauses at your usage limit and stops after 2 failures in a row.
 
+It works like a small Jira. Every task has a number, a type (feature, bug, chore, research) and a priority, and keeps its history. A task can wait for another one. Group tasks under a **goal** to see its progress, and click a goal to show only its tasks. Under **Done when**, write one check per line: the agent gets the list and must say which checks it met, and you see the same list when you check its work. **Send back** gives the same agent your feedback, and that work goes before new tasks.
+
 ![The task board: to do, working on it, check it and done](docs/board.png)
 
 Each time an agent from the factory finishes, the review desk compares the project's files before and after. You see exactly what changed, then keep it, undo it or commit it.
+
+**Own workspace for each agent** (off by default, turn it on per floor at the review desk): every new job gets its own git worktree on its own branch (`factory/…`), starting from your files as they are, uncommitted changes included. Agents working at the same time can't touch each other's files or yours. When one is done, **Bring into my project** copies its changes into your folder: files you didn't touch are copied, files you both changed are merged by git, and if the same lines clash nothing is written. What was brought in waits at the review desk like any other change, so you can still undo or commit it. **Throw it away** deletes the worktree and its branch (the branch stays if the agent committed on it). Files git ignores, like `node_modules` or `.env`, aren't in the workspace, so an agent may have to install things first.
 
 ![The review desk: one change to check and one already kept and committed](docs/review.png)
 
@@ -80,6 +88,8 @@ On top of the building: reports, orders to every floor, boost, night shift, new 
 ### The night shift
 
 Agents work between two times you choose, on the task boards or toward one goal, and a report waits for you in the morning. They are told not to push or publish anything, and every change waits at the review desk.
+
+You choose what happens to work still running at the end time: **let it finish** (nothing new starts, and what runs may finish for at most 30 minutes before it is stopped) or **stop at the end time**. Ending the shift yourself always stops it at once. A stopped task goes back to the board with the reason, and the report lists it.
 
 ![The night shift report: one task ready to check, an API goal reached in 6 rounds, and the form to plan the next shift](docs/night.png)
 
@@ -123,6 +133,7 @@ flowchart LR
 - **Orders:** they need a private key that `start` gives to the browser window it opens. The key changes when you start the factory again. Any other window can only watch. The key keeps other websites out, but a program already running under your user account could still find it.
 - **Starting agents:** `runner.js` runs Claude Code. Every argument is written by the factory. Text from you or a project only ever goes in through stdin.
 - **Reviews:** before and after each job, the review desk stores a picture of the project's files inside the project's own git storage. It doesn't touch your branch or your staged files. Undo restores only files nobody changed since.
+- **Own workspaces:** `workspace.js` keeps the worktrees in `~/.agent-factory/worktrees`. Creating one adds a branch to your repository and nothing else. They keep code apart, not programs: an agent in a workspace can still run commands that reach the rest of your computer, so they are not a sandbox.
 - **Memory:** everything the factory remembers is in `~/.agent-factory`: boards, reports, attached files (30 days), fired agents, and approvals given under full access.
 - **Updates:** when its files are replaced by a newer version, the factory restarts by itself as soon as no agent is working.
 - **Safe text:** agent answers are turned into elements from text only, so an answer can't run code in the page.
@@ -135,13 +146,16 @@ flowchart LR
 | `launch.js` | Keeps the factory running and restarts it after a crash, with the same key |
 | `runner.js` | Starts Claude Code for agents, boosts, briefings and the sign-in check |
 | `team.js` | Task board, night shift, experience and trophies, floor themes |
-| `review.js` | Before and after pictures of the project in git, diff, keep, undo, commit |
+| `review.js` | Before and after pictures of the project in git, diff, keep, undo, commit. The pictures are kept by refs under `refs/agent-factory/`, so `git gc` can't delete them. A commit is refused if the files changed since you reviewed them |
+| `transcript.js` | Reads Claude Code's session files and stream output, which are internal formats, into one stable shape. Tested versions and samples are in `test/fixtures` |
 | `manager.js` | What each floor's manager knows, from the project's files and git |
 | `access.js` | Full access: what was approved in your name, and taking it back |
+| `policy.js` | The rules: allow, ask or never, for each kind of step |
+| `sandbox.js` | The Docker sandbox: runs an agent's commands in a container that sees only its workspace |
 | `staff.js` | Firing, rehiring and deleting conversations |
 | `health.js` | Connection and usage limits, without tokens |
 | `desk.js` | Attached files, slash commands, `@` files and queued messages |
-| `connect/` | Adds or removes the approval hook in Claude Code's settings |
+| `connect/` | Adds or removes the approval hook in Claude Code's settings; `guard.js` checks each step against the rules |
 | `extension/` | The Claude Desktop extension: one `check_in` tool, no dependencies |
 | `public/` | The game: pixel art, office, sky, sound, voice, laptop and panels, all in plain JavaScript |
 | `demo.js` | Fake sessions for the demo |
@@ -167,7 +181,26 @@ Agents that you start here use your Claude usage like any other session. Claude 
 
 ## Full access
 
-You can give one agent, one floor or everyone full access. Then every request is approved in your name and nothing asks you anymore. Agents can run any command and change any file that you can. The red button in the CEO office shows what was approved, and takes the access back at once. Rules that deny something in your Claude Code settings still apply.
+You can give one agent, one floor or everyone full access. Then every request is approved in your name and nothing asks you anymore: agents don't ask you questions either, they choose themselves and tell you at the end what they chose. Only a plan made in plan mode still waits for you to read it. Agents can run any command and change any file that you can. The red button in the CEO office shows what was approved, and takes the access back at once. Rules that deny something in your Claude Code settings still apply, and so do the factory's rules you keep "even with full access" (below).
+
+## Rules and the Docker sandbox
+
+Before every step of an agent started from the factory, Claude Code asks the factory's rules (`policy.js`, through the `PreToolUse` hook in `connect/guard.js`). A step they deny doesn't run, whatever the agent's mode or prompt says; if the factory can't be reached, the step is denied too. Change them at a floor's manager, under **Rules and sandbox**.
+
+| Step | Suggested rule |
+|---|---|
+| Read project files | Allow |
+| Edit its own workspace | Allow |
+| Run unit tests | Allow |
+| Install dependencies | Ask me |
+| Access credentials (`.env`, keys, `~/.ssh`, tokens, the factory's own key) | Never, even with full access |
+| Push to GitHub | Ask me |
+| Deploy or publish | Ask me |
+| Change files outside its workspace (or Claude Code's own settings) | Never |
+
+Full access skips every rule except the ones marked "even with full access". "Ask me first" and "Plan first" still ask for edits and tests. Steps no rule is about follow the agent's mode, as before. Agents you start outside the factory aren't checked.
+
+Commands are judged by their text, so a script can still do things its name doesn't say. For a real boundary, turn on the **Docker sandbox** for a floor: every Bash command then runs in a throwaway container (`node:22-bookworm-slim` by default, changeable) that sees only the agent's workspace, with no network unless you allow it, fewer kernel powers, and memory, CPU and process limits. It needs Docker Desktop running. Commands run in Linux, so agents can't use PowerShell there, and git doesn't work inside the container for an agent's own workspace.
 
 ## Options
 
@@ -178,6 +211,20 @@ You can give one agent, one floor or everyone full access. Then every request is
 | `--port <n>` | Another port (default 4747) |
 
 Example: `start.cmd --dir "%USERPROFILE%\.claude" --dir "\\wsl$\Ubuntu\home\me\.claude"`
+
+## Automatic deploys (CI/CD)
+
+Every push and pull request runs `npm test` on GitHub Actions, on Windows and Linux with Node 18 and 22 (`.github/workflows/ci.yml`). The test checks every script, the manifests, that `agent-factory.mcpb` still matches `extension/`, and starts the demo to load the page and its live state. Run it yourself with `npm test`: first the unit and integration tests in `test/unit` (the review desk on real git repositories, the night shift's stop rules, the session-file formats), then that end-to-end check. `npm run test:unit` and `npm run test:e2e` run one half.
+
+If the factory stops in the middle of a job, the next start picks it up: the job's changes get a review marked as interrupted, waiting messages are back in their queue, and boosts continue a minute later.
+
+When `main` passes, CI moves the `stable` branch to that commit. A copy of the factory cloned on `stable` deploys itself:
+
+1. Keep this folder for editing. Install a second copy that only runs the factory: `git clone -b stable https://github.com/<you>/<repo>.git "%LOCALAPPDATA%\agent-factory"`.
+2. Start that copy (`start.cmd`), and turn on **Start with Windows** from it.
+3. Every 5 minutes it fetches `stable`. When there is a new commit, it downloads it and restarts as soon as no agent is working. Agents, boosts and the night shift are never cut off.
+
+If files in the installed copy were changed by hand, it doesn't update and says so. Copies on any other branch never update themselves. To check every 15 minutes instead, set `FACTORY_UPDATE_MINUTES=15`.
 
 ## Known limits
 

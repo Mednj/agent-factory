@@ -33,7 +33,7 @@ function draw() {
     : done ? el('div', 'last', el('h3', '', 'Last finished ', el('small', '', ago(done.at) + ' · ' + nameOf(done))), el('strong', '', done.title), done.said ? el('p', 'said', done.said) : null, button('Read the whole conversation', () => goTo(key, done.id), 'link'))
       : commit ? el('div', 'last', el('h3', '', 'Last change ', el('small', '', ago(commit.at))), el('strong', '', commit.text))
         : el('p', 'dim', 'Nothing has been finished on this floor yet.');
-  box.replaceChildren(
+  box.replaceChildren(...[
     el('div', 'top', el('span', 'kicker', [label, p.level?.n > 1 ? 'Level ' + p.level.n : '', f?.branch ? 'branch ' + f.branch : ''].filter(Boolean).join(' · ')), button('✕', closeIntro, 'x')),
     el('h2', '', p.name),
     d ? el('p', 'about', about || (f ? 'No README yet. Ask the manager for a briefing to learn what this project is.' : 'Known only from a Claude chat.')) : null,
@@ -41,6 +41,6 @@ function draw() {
     b?.status ? el('p', 'status', b.status) : null,
     last,
     el('p', 'now', now),
-    el('div', 'acts', button('Manager', () => goTo(key, null, 'manager')), button('Task board', () => goTo(key, null, 'board')), button('Got it', closeIntro, 'yes')));
+    el('div', 'acts', button('Manager', () => goTo(key, null, 'manager')), button('Task board', () => goTo(key, null, 'board')), button('Got it', closeIntro, 'yes'))].filter(Boolean));
   box.querySelector('.x').setAttribute('aria-label', 'Fold the project card');
 }

@@ -1,6 +1,6 @@
 // Runs Claude Code for the factory's buttons: agents, boosts, briefings and the sign-in check.
 'use strict';
-const { spawn, execFile } = require('child_process'), fs = require('fs'), path = require('path');
+const { spawn, execFile } = require('child_process'), fs = require('fs'), path = require('path'), transcript = require('./transcript');
 const WIN = process.platform === 'win32', MODES = ['default', 'acceptEdits', 'auto', 'plan'], MODELS = ['', 'fable', 'opus', 'sonnet', 'haiku'], EFFORT = ['', 'low', 'medium', 'high', 'xhigh', 'max'], UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const runs = new Map(); // session id -> { child, ended, stopped, limited }
 let exe = null, looked = false, settings = '', port = 0, onChange = () => { }, notice = () => { }, onLimit = () => { }, onInit = () => { };
@@ -9,7 +9,8 @@ exports.runs = runs; exports.ready = () => !!exe; exports.looked = () => looked;
 exports.init = (o, then) => {
   ({ port, onChange, notice, onLimit, onInit } = o); settings = path.join(o.home, 'run-settings.json');
   fs.mkdirSync(o.home, { recursive: true });
-  fs.writeFileSync(settings, JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: 'node', args: [path.join(__dirname, 'connect', 'hook.js')], timeout: 3600 }] }] } }));
+  // PreToolUse: the factory's rules (policy.js) see every step first. PermissionRequest: what still needs you waits in the factory.
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node', args: [path.join(__dirname, 'connect', 'guard.js')], timeout: 30 }] }], PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: 'node', args: [path.join(__dirname, 'connect', 'hook.js')], timeout: 3600 }] }] } }));
   exports.find(then);
 };
 exports.find = then => execFile(WIN ? 'where' : 'which', ['claude'], { windowsHide: true }, (e, out) => { // Windows lists several: prefer the .exe, then the .cmd
@@ -40,13 +41,13 @@ exports.run = ({ id, cwd, text, mode, model = '', effort = '', dirs = [], resume
   if (active(id)) throw new Error('This agent is still busy.');
   if (!fs.existsSync(cwd)) throw new Error('The project folder is gone: ' + cwd);
   dirs = dirs.filter(d => fs.existsSync(d)); const child = claude([...(dirs.length ? ['--add-dir', ...dirs] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '-p', '--output-format', 'stream-json', '--verbose', resume ? '--resume' : '--session-id', id, '--permission-mode', mode, '--settings', settings], { cwd });
-  const r = { child, ended: 0, stopped: false, limited: false, result: '' }; runs.set(id, r); let tail = '', rest = '', failed = false;
+  const r = { child, ended: 0, stopped: false, limited: false, result: '', cwd, dirs, mode }; runs.set(id, r); // cwd and dirs: the agent's workspace, for the rules let tail = '', rest = '', failed = false;
   child.stdout.setEncoding('utf8'); child.stdout.on('data', d => {
     rest += d; for (let i; (i = rest.indexOf('\n')) >= 0;) {
-      const l = rest.slice(0, i); rest = rest.slice(i + 1); let e; try { e = JSON.parse(l); } catch { if (l.trim()) tail = (tail + l + '\n').slice(-600); continue; }
-      if (e.type === 'system' && e.subtype === 'init' && Array.isArray(e.slash_commands)) onInit(cwd, e.slash_commands);
-      if (e.type === 'rate_limit_event') onLimit(e);
-      if (e.type === 'result') { r.result = String(e.result || ''); failed = !!e.is_error; if (failed) { tail = r.result; if (onLimit(r.result)) r.limited = true; } }
+      const l = rest.slice(0, i); rest = rest.slice(i + 1); let e; try { e = transcript.stream(JSON.parse(l)); } catch { if (l.trim()) tail = (tail + l + '\n').slice(-600); continue; }
+      if (e?.kind === 'init' && e.commands) onInit(cwd, e.commands);
+      if (e?.kind === 'limit') onLimit(e.raw);
+      if (e?.kind === 'result') { r.result = e.text; failed = e.error; if (failed) { tail = r.result; if (onLimit(r.result)) r.limited = true; } }
     }
   });
   child.stderr.on('data', d => { tail = (tail + d).slice(-600); }); child.stdin.on('error', () => { });

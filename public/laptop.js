@@ -44,7 +44,7 @@ async function submit(text, m) { const want = id; $('l-send').disabled = true; l
 $('l-form').onsubmit = e => { e.preventDefault(); submit($('l-text').value, mode.value); };
 $('l-text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('l-form').requestSubmit(); } };
 $('l-stop').onclick = () => send('stop', { id });
-function ask(q) { // the request your click answers; drawn once per request, so it can't change under your mouse
+function ask(q, d = {}) { // the request your click answers; drawn once per request, so it can't change under your mouse
   const box = $('l-ask'); if (!q) { box.hidden = true; box.dataset.id = ''; return; }
   const tag = q.id + canOrder(); if (box.dataset.id === tag) return; box.dataset.id = tag; box.hidden = false;
   const parts = [el('h3', '', q.questions ? 'I have a question' : `May I use ${q.tool}? ${q.label}`)], picks = {}; if (q.detail) parts.push(q.tool === 'ExitPlanMode' ? markdown(q.detail) : el('pre', '', q.detail));
@@ -59,6 +59,9 @@ function ask(q) { // the request your click answers; drawn once per request, so 
     };
     if (always) always.onclick = () => { lock(true); send('decide', { request: q.id, allow: true, always: true }); };
     no.onclick = () => { lock(true); send('decide', { request: q.id, allow: false, message: why.value.trim() ? 'The user refused this step and said: ' + why.value.trim() : '' }); };
+    // Full access right where you are asked: approves this request and every next one of this agent (for a helper, its main agent).
+    const owner = d.sub ? d.parent : id, full = q.tool !== 'ExitPlanMode' && !d.chat && owner ? sure('Approve and stop asking', `${nameOf(owner)} gets full access: it will never ask you again and can do anything on this computer, also delete files or use the internet. You can take it back on its laptop or at the red button.`, async () => { lock(true); if (await send('access', { scope: 'agent', key: owner, on: true })) toast(`${nameOf(owner)} has full access now.`); else lock(false); }, 'danger') : null;
+    if (full) all.push(full);
     row.append(...all); if (!q.questions) parts.push(why); parts.push(row); if (always) parts.push(el('p', 'small', '“Always allow” approves this now and stops asking for: ' + q.always)); why.style.marginBottom = '10px';
   }
   box.replaceChildren(...parts);
@@ -95,7 +98,7 @@ function blocks(ev, over) {
 }
 function draw(d) {
   const first = !data, stick = first || atEnd(), was = data; data = d; const [name, color] = STATUS[d.status], title = `${nameOf(d)}: ${plain(d.title)}`;
-  $('l-title').textContent = title; $('l-title').title = title; $('l-status').textContent = name; $('l-status').style.setProperty('--c', color); now(); ask(d.ask); controls();
+  $('l-title').textContent = title; $('l-title').title = title; $('l-status').textContent = name; $('l-status').style.setProperty('--c', color); now(); ask(d.ask, d); controls();
   const u = JSON.stringify(d.used || {}); if (u !== used) { used = u; box.use(d.used); if (d.used?.mode) { mode.value = d.used.mode; tellMode(); } }
   const bl = blocks(d.events, rest(d)), live = new Set(bl.map(b => b.k)); for (const [k, o] of seen) if (!live.has(k)) { o.node.remove(); seen.delete(k); }
   for (const b of bl) {
