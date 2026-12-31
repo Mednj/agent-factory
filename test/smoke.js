@@ -236,6 +236,7 @@ async function rules() {
     const ev = await get(port, '/events', true), state = JSON.parse(ev.body.replace(/^data: /, '').split('\n\n')[0]);
     ok(ev.status === 200 && state.demo === true && state.projects.length > 0, `GET /events sends state (${state.projects?.length} demo floors)`);
     ok((await get(port, '/nights')).status === 200, 'GET /nights');
+    ok((await get(port, '/attach.js')).status === 200 && (await get(port, '/picture?id=../../server.js')).status === 404, 'attachments: the rules are served, and only attached pictures can be shown');
     ok((await get(port, '/trophies')).status === 200, 'GET /trophies');
   } catch (e) { ok(false, 'demo server: ' + e.message); console.error(log); }
   finally { child.kill(); }

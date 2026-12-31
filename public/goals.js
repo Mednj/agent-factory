@@ -11,7 +11,7 @@ const STATE = { waiting: ['Waits its turn', '#a9c4e0'], doing: ['Working on it',
 const tokens = n => n > 0 ? `About ${n < 1000 ? n : Math.round(n / 1000) + 'k'} tokens written` : '', first = s => { s = s.replace(/\s+/g, ' ').trim(); return s.length > 180 ? s.slice(0, 179) + '…' : s; };
 const act = (id, what) => () => order('goal_do', { id, what });
 const fold = (keep, name, title, ...k) => { const d = el('details', '', el('summary', '', title), ...k); d.open = !!keep['open' + name]; d.ontoggle = () => { keep['open' + name] = d.open; }; return d; };
-export async function giveGoal(k, text) { await order('goal', { floor: k, text }); redraw(); }
+export async function giveGoal(k, text, files) { await order('goal', { floor: k, text, files }); redraw(); }
 export function helpers(l, keep, name) { // only there when the manager (or an agent) really sent someone out
   if (!l?.length) return null; const busy = l.filter(h => h.status !== 'done').length;
   return fold(keep, name, `${l.length} helper${l.length > 1 ? 's' : ''}${busy ? `, ${busy} still working` : ''}`, el('ul', 'pieces', ...l.map((h, i) => el('li', '', el('div', '', el('strong', '', h.task), el('p', 'dim', h.status === 'done' ? tokens(h.tokens) : 'Now: ' + h.doing), h.result ? fold(keep, name + h.id, 'What came back', markdown(h.result)) : null)))));

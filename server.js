@@ -551,17 +551,17 @@ const ACTIONS = {
   },
   theme: ({ floor, theme }) => (team.setTheme(floor === '#ceo' ? floor : known(floor), theme), {}), party: () => (team.count('party'), {}),
   async brief({ floor }) { const f = real(floor); const t = manager.write(f.key, f.path, health.limit); soon(); return { brief: await t }; },
-  async talk({ floor, text }) { // a question for the floor's manager; the answer lands in the conversation
+  async talk({ floor, text, files }) { // a question for the floor's manager; the answer lands in the conversation
     const f = flag('demo') ? [...floors.values()].find(f => f.key === known(floor)) : real(floor), now = () => { nudge++; soon(); };
     if (flag('demo')) { talk.demo(f.key, text, floorFacts(f)); now(); return {}; }
-    await talk.ask(f.key, f.path, text, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now, async (goal, words) => { if (!managed(f)) throw new Error('On this floor you handle git yourself.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer.'); goals.give(f.key, goal, [], words); goals.tick(Date.now()); }); return {};
+    await talk.ask(f.key, f.path, { text, files: desk.forTalk(files) }, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now, async (goal, words, ids) => { if (!managed(f)) throw new Error('On this floor you handle git yourself.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer.'); goals.give(f.key, goal, ids || [], words); goals.tick(Date.now()); }); return {};
   },
   async next({ floor, what, id, tree, anyway, cmd, url }) { // your clicks on the next version
     const f = real(floor), go = () => { upcoming.advance(f.key, f.path, true); return {}; }; if (what === 'deploy') { const r = await upcoming.deploy(f.key, f.path, { tree, anyway }); await lookAt(f, false); return r; }
     if (what === 'undo') { const r = await upcoming.undo(f.key, f.path, id); await lookAt(f, false); return r; } if (what === 'include') { await upcoming.include(f.key, f.path, id); return go(); } if (what === 'leave') { await ship.act(f.path, 'ignore', { id }); await lookAt(f, false); return {}; }
     if (what === 'out' || what === 'back') { upcoming.out(f.key, id, what === 'back'); return go(); } if (what === 'drop') { upcoming.drop(f.key, id); return {}; } if (what === 'settings') { upcoming.settings(f.key, { cmd, url }); return go(); } if (what === 'check') return go(); if (what === 'on' || what === 'off') { upcoming.set(f.key, what === 'on'); return what === 'on' ? go() : {}; } throw new Error('Unknown action.');
   },
-  async task_now({ floor, text, prio, kind, done, goal }) { const f = real(floor), t = team.add(f.key, text, { mode: 'auto', prio, kind, done, goal }); await team.start(t.id); return t; }, // the manager proposed it and you said yes: it starts at once
+  async task_now({ floor, text, prio, kind, done, goal, files }) { desk.attach('', files); const f = real(floor), t = team.add(f.key, text, { mode: 'auto', prio, kind, done, goal, files }); await team.start(t.id); return t; }, // the manager proposed it and you said yes: it starts at once
   async goal({ floor, text, files }) { const f = real(floor); if (!managed(f)) throw new Error('On this floor you handle git yourself. Let the manager do it first, under Technical details.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer, so I can’t start.'); desk.attach('', files); const g = goals.give(f.key, text, files); goals.tick(Date.now()); return { id: g.id }; }, // you give the manager a goal and it carries it out
   goal_do({ id, what }) { if (flag('demo')) throw new Error('This is the demo.'); if (what === 'go') goals.go(id); else if (what === 'hold') goals.hold(id); else if (what === 'remove') goals.remove(id); else throw new Error('Unknown action.'); return {}; },
   talk_clear: ({ floor }) => (talk.clear(known(floor)), nudge++, {}),
@@ -795,6 +795,7 @@ const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
   const cwdOf = () => { const f = [...floors.values()].find(f => f.key === u.searchParams.get('floor')); if (!f?.path) throw new Error('No folder'); return f.path; };
   if (u.pathname === '/files') return json(() => desk.find(cwdOf(), u.searchParams.get('q')));
   if (u.pathname === '/commands') return json(() => desk.commands(cwdOf()));
+  if (u.pathname === '/picture') { const f = desk.picture(u.searchParams.get('id')); if (!f) { res.writeHead(404).end(); return; } return void fs.readFile(f, (e, b) => e ? res.writeHead(404).end() : res.writeHead(200, { 'Content-Type': 'image/' + ({ jpg: 'jpeg' }[path.extname(f).slice(1).toLowerCase()] || path.extname(f).slice(1).toLowerCase()) }).end(b)); } // a picture you attached in the conversation
   if (u.pathname === '/floor') {
     floorDetail(u.searchParams.get('key')).then(d => res.writeHead(d ? 200 : 404, { 'Content-Type': TYPES['.json'] }).end(JSON.stringify(d || {}))).catch(e => res.writeHead(500).end('{}')); return;
   }
