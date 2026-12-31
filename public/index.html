@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Factory</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d98a4e' d='M1 2h6v6H1z'/%3E%3Cpath fill='%2316121a' d='M2 3h1v1H2zM5 3h1v1H5zM2 5h1v1H2zM5 5h1v1H5z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="The factory. Use the arrow keys to choose a floor or an agent, Enter to open, Escape to go back."></canvas>
+<header>
+  <button id="back" hidden>← Building</button>
+  <button id="up" hidden aria-label="Floor above" title="Floor above (Page Up)">▲</button><button id="down" hidden aria-label="Floor below" title="Floor below (Page Down)">▼</button>
+  <h1 id="title">Agent Factory</h1>
+  <button id="search" title="Find or say anything (Ctrl K)">Search or speak</button>
+  <button id="full" hidden title="Agents don't ask you anything. Click to change it"></button>
+  <button id="help" title="What everything does" aria-label="Help">?</button>
+  <button id="coins" hidden title="Shop and missions"></button>
+  <button id="state" title="Connection and usage"></button>
+  <button id="new" hidden>+ New agent</button>
+  <button id="alert" hidden></button>
+</header>
+<p id="live" class="sr" aria-live="polite"></p>
+<div id="empty" hidden></div>
+<section id="intro" hidden aria-label="About this project" aria-live="polite"></section>
+<dialog id="laptop" autofocus tabindex="-1" aria-labelledby="l-title">
+  <div class="screen">
+    <div class="bar">
+      <span id="l-status"></span>
+      <h2 id="l-title"></h2>
+      <button id="l-prev" aria-label="Previous agent">‹</button><button id="l-next" aria-label="Next agent">›</button>
+      <button id="l-close" aria-label="Close laptop">✕</button>
+    </div>
+    <p id="l-now"></p>
+    <div id="l-ask" hidden></div>
+    <div class="cols">
+      <section class="feed"><div id="l-feed" tabindex="0" aria-label="Conversation"></div><button id="l-bottom" hidden>↓ Latest</button></section>
+      <aside id="l-side"></aside>
+    </div>
+    <form id="l-form">
+      <div id="l-queue" hidden></div>
+      <div class="write"><textarea id="l-text" rows="2" aria-label="Message to this agent"></textarea><button id="l-send" class="yes">Send</button><button id="l-stop" type="button" hidden>Stop</button></div>
+      <div id="l-box"></div><p id="l-hint"></p>
+    </form>
+  </div>
+  <div class="base"></div>
+</dialog>
+<dialog id="hire" aria-labelledby="h-title">
+  <form id="h-form">
+    <h2 id="h-title"></h2>
+    <label for="h-text">What should this agent do? Type / for commands and @ for files.</label>
+    <textarea id="h-text" rows="5"></textarea>
+    <div id="h-box"></div>
+    <fieldset><legend>How should it work?</legend><div id="h-modes"></div></fieldset>
+    <p id="h-hint">This starts Claude Code in the project folder and uses your Claude usage.</p>
+    <div class="row"><button id="h-go">Start agent</button><button id="h-board" type="button">Put on the board for later</button><button id="h-no" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="find" aria-label="Find or say anything">
+  <div class="line"><input id="f-text" type="text" autocomplete="off" spellcheck="false" placeholder="Go to a project, find an agent, or say what you want" aria-label="Find or say anything" aria-controls="f-list"><button id="f-mic" class="mic">● Speak</button><select id="f-lang" aria-label="Voice language"><option value="en-US">English</option><option value="fr-FR">Français</option></select></div>
+  <p id="f-msg" role="status"></p><ul id="f-list"></ul>
+</dialog>
+<dialog id="panel" aria-labelledby="p-title">
+  <div class="bar"><h2 id="p-title"></h2><button id="p-close" aria-label="Close">✕</button></div>
+  <div id="p-body" tabindex="-1"></div>
+  <p id="p-msg" role="status"></p>
+</dialog>
+<div id="tip" hidden></div>
+<div id="toast" role="status" popover="manual" hidden></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

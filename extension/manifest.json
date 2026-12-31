@@ -1,0 +1,13 @@
+{
+  "manifest_version": "0.3",
+  "name": "agent-factory",
+  "display_name": "Agent Factory",
+  "version": "1.0.0",
+  "description": "Shows your Claude chats as agents working in your Agent Factory.",
+  "long_description": "Claude checks in when it starts, changes stage, needs your approval or finishes. Check-ins are saved in the .agent-factory folder of your user folder and nowhere else.",
+  "author": { "name": "Agent Factory" },
+  "icon": "icon.png",
+  "server": { "type": "node", "entry_point": "server/index.js", "mcp_config": { "command": "node", "args": ["${__dirname}/server/index.js"], "env": {} } },
+  "tools": [{ "name": "check_in", "description": "Show what this chat is working on in the Agent Factory" }],
+  "compatibility": { "platforms": ["win32", "darwin", "linux"], "runtimes": { "node": ">=18" } }
+}

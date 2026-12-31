@@ -1,0 +1,58 @@
+// What you can put into an order: files you attach, slash commands, project files, and messages that wait their turn.
+'use strict';
+const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { execFile } = require('child_process'), store = require('./store');
+const MAX = 50e6, UUID = /^[0-9a-f-]{36}$/; let dir = '', roots = [];
+exports.MAX = MAX;
+exports.init = (home, r) => {
+  dir = path.join(home, 'uploads'); roots = r; fs.mkdirSync(dir, { recursive: true }); // files are kept for 30 days
+  for (const f of fs.readdirSync(dir)) try { const p = path.join(dir, f); if (UUID.test(f) && Date.now() - fs.statSync(p).mtimeMs > 30 * 864e5) fs.rmSync(p, { recursive: true, force: true }); } catch { }
+};
+/* ---------- attached files ---------- */
+const safe = n => { n = path.basename(String(n || '').replace(/\\/g, '/')).replace(/[<>:"|?*\x00-\x1f`$%!^&;]/g, '_').replace(/[. ]+$/, '').slice(-120); return !n || /^\.+$/.test(n) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n) ? 'file_' + n : n; };
+exports.receive = (req, name) => new Promise((ok, no) => {
+  const id = crypto.randomUUID(), d = path.join(dir, id), n = safe(name), f = path.join(d, n), big = () => new Error('Files can be up to 50 MB each.'); if (Number(req.headers['content-length']) > MAX) { req.resume(); return no(big()); }
+  fs.mkdirSync(d, { recursive: true }); const out = fs.createWriteStream(f, { flags: 'wx' }); let size = 0, over = false; const drop = e => { out.destroy(); fs.rm(d, { recursive: true, force: true }, () => no(e)); };
+  req.on('data', b => { size += b.length; if (size > MAX && !over) { over = true; drop(big()); req.resume(); } else if (!over && !out.write(b)) { req.pause(); out.once('drain', () => req.resume()); } });
+  req.on('aborted', () => { if (!over) { over = true; drop(new Error('The upload was interrupted.')); } }); out.on('error', e => { if (!over) { over = true; drop(e); } }); req.on('end', () => { if (!over) out.end(() => ok({ id, name: n, size })); });
+});
+const HEAD = '\n\nAttached files (read them first):\n';
+exports.attach = (text, ids) => { // the text Claude gets, and the folders it may read them from
+  if (!ids?.length) return { text, dirs: [] }; if (!Array.isArray(ids) || ids.length > 20) throw new Error('Attach up to 20 files at a time.'); const dirs = [], files = [];
+  for (const id of ids) { const d = path.join(dir, String(id)); let n; if (UUID.test(id)) try { n = fs.readdirSync(d)[0]; } catch { } if (!n) throw new Error('An attached file is gone. Attach it again.'); dirs.push(d); files.push(path.join(d, n)); }
+  return { text: String(text || '').trim() ? String(text) + HEAD + files.map(f => '- ' + f).join('\n') : 'Look at the files I attached and tell me what they are.' + HEAD + files.map(f => '- ' + f).join('\n'), dirs };
+};
+const A = () => store.get('agents', {}); // what each agent was started with, so it keeps its files, model and effort
+exports.about = id => A()[id] || {};
+exports.remember = (id, o) => { const a = A(), was = a[id] || {}; a[id] = { ...was, ...o, dirs: [...new Set([...(was.dirs || []), ...(o.dirs || [])])].slice(-30), at: Date.now() }; const k = Object.keys(a); if (k.length > 400) for (const x of k.sort((p, q) => a[p].at - a[q].at).slice(0, 100)) delete a[x]; store.save('agents'); return a[id]; };
+/* ---------- project files, for @ ---------- */
+const lists = new Map();
+function files(cwd) {
+  const c = lists.get(cwd); if (c && Date.now() - c.at < 15e3) return c.list;
+  const list = new Promise(ok => execFile('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotepath=off', 'ls-files', '-co', '--exclude-standard', '-z'], { cwd, windowsHide: true, maxBuffer: 3e7 }, (e, out) => {
+    if (!e) return ok(out.split('\0').filter(Boolean).slice(0, 50000)); const all = [], walk = (d, n) => { if (n > 6 || all.length > 5000) return; let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const f of l) { if (f.name === 'node_modules' || f.name[0] === '.') continue; const p = path.join(d, f.name); if (f.isDirectory()) walk(p, n + 1); else if (f.isFile()) all.push(path.relative(cwd, p).replace(/\\/g, '/')); } }; walk(cwd, 0); ok(all);
+  })); lists.set(cwd, { at: Date.now(), list }); return list;
+}
+exports.find = async (cwd, q) => { q = String(q || '').toLowerCase(); const l = await files(cwd), rank = f => { const n = f.toLowerCase(), b = n.slice(n.lastIndexOf('/') + 1); return b.startsWith(q) ? 0 : b.includes(q) ? 1 : n.includes(q) ? 2 : 9; }; return l.map(f => [rank(f), f]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].length - b[1].length).slice(0, 10).map(x => x[1]); };
+/* ---------- slash commands and skills ---------- */
+const HIDE = new Set(['clear', 'exit', 'login', 'logout', 'heapdump', 'extra-usage']);
+exports.learn = (cwd, names) => { const s = store.get('commands', {}); const l = names.filter(n => !HIDE.has(n)).slice(0, 300); if (JSON.stringify(s[cwd]) !== JSON.stringify(l)) { s[cwd] = l; store.save('commands'); } };
+function about(file) { try { const m = /^---\s*\n([\s\S]*?)\n---/.exec(fs.readFileSync(file, 'utf8').slice(0, 4000).replace(/\r/g, '')); return (/^description:\s*["']?(.+?)["']?\s*$/m.exec(m?.[1] || '') || [])[1]?.slice(0, 160) || ''; } catch { return ''; } }
+exports.commands = cwd => {
+  const out = new Map([['compact', 'Shorten this agent’s memory of the conversation'], ['init', 'Write a CLAUDE.md that explains this project'], ['review', 'Review a pull request']]), known = store.get('commands', {})[cwd]; if (known) { for (const k of [...out.keys()]) if (!known.includes(k)) out.delete(k); for (const n of known) if (!out.has(n)) out.set(n, ''); }
+  for (const base of [...roots, path.join(cwd, '.claude')]) {
+    const walk = (d, pre, n) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const f of l) if (f.isDirectory() && n < 3) walk(path.join(d, f.name), pre + f.name + ':', n + 1); else if (f.name.endsWith('.md')) out.set(pre + f.name.slice(0, -3), about(path.join(d, f.name))); }; walk(path.join(base, 'commands'), '', 0);
+    try { for (const f of fs.readdirSync(path.join(base, 'skills'))) { const p = path.join(base, 'skills', f, 'SKILL.md'); if (fs.existsSync(p)) out.set(f, about(p)); } } catch { }
+  }
+  return [...out].map(([name, what]) => ({ name, what }));
+};
+/* ---------- choosing a folder ---------- */
+exports.browse = p => {
+  if (p === 'drives' && process.platform === 'win32') return { path: 'This PC', parent: '', dirs: 'CDEFGHIJKLMNOPQRSTUVWXYZAB'.split('').map(c => c + ':\\').filter(d => fs.existsSync(d)).map(d => ({ name: d, path: d })) };
+  p = path.resolve(p || os.homedir()); let l; try { l = fs.readdirSync(p, { withFileTypes: true }); } catch { throw new Error('I can’t open this folder.'); } const up = path.dirname(p);
+  return { path: p, parent: up !== p ? up : process.platform === 'win32' ? 'drives' : '', real: true, dirs: l.filter(f => f.isDirectory() && !/^[.$]/.test(f.name)).map(f => ({ name: f.name, path: path.join(p, f.name), project: ['.git', 'package.json', 'pom.xml', 'pyproject.toml', 'README.md', 'CLAUDE.md'].some(x => fs.existsSync(path.join(p, f.name, x))) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 400) };
+};
+exports.folder = (p, name) => {
+  p = path.resolve(String(p || '')); if (name) { name = String(name).trim(); if (!name || safe(name) !== name) throw new Error('Choose a simpler folder name.'); p = path.join(p, name); if (fs.existsSync(p)) throw new Error('This folder already exists.'); fs.mkdirSync(p); }
+  if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw new Error('This folder doesn’t exist.'); if (p === path.dirname(p)) throw new Error('Choose a folder, not a whole drive.'); const l = store.get('folders', []); if (!l.some(f => f.path === p)) l.push({ path: p, at: Date.now() }); store.save('folders'); return p;
+};
+exports.folders = () => store.get('folders', []);

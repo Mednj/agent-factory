@@ -1,0 +1,1 @@
+{ "name": "agent-factory", "version": "3.1.0", "private": true, "description": "A pixel-art building where each project is a floor and your Claude Code agents work at the desks", "bin": "server.js", "scripts": { "start": "node launch.js --open", "test": "node test/smoke.js", "demo": "node server.js --demo --open --port 4748" }, "engines": { "node": ">=18" } }

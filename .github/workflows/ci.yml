@@ -1,0 +1,55 @@
+# CI: every push and pull request runs the smoke test on Windows and Linux, on the oldest and newest Node the factory supports.
+# CD: when main passes, the `stable` branch is moved to that commit. Copies of the factory cloned on `stable`
+#     pick it up within a few minutes and restart with it once no agent is working (see launch.js).
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: [18, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move stable to this commit
+        run: |
+          git fetch origin stable || true
+          if git rev-parse -q --verify origin/stable >/dev/null && ! git merge-base --is-ancestor origin/stable HEAD; then
+            echo "::error::stable has commits that main does not have. Fix that by hand before deploying."
+            exit 1
+          fi
+          git push origin HEAD:refs/heads/stable
+          echo "Deployed ${GITHUB_SHA::7} to stable." >> "$GITHUB_STEP_SUMMARY"
