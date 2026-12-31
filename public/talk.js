@@ -51,15 +51,15 @@ export function chatView(p, t, goals, keep, more) { // more: opens the tab with 
 function box(k, lead) {
   const ta = Object.assign(el('textarea'), { id: 'm-talk', rows: 2, maxLength: 4000, placeholder: lead ? 'Tell me what you want, or ask me anything' : 'Ask me anything about this floor' }), go = el('button', 'yes', 'Send'), mic = el('button', 'mic quiet', '● Dictate'), f = el('form', 'say');
   const c = compose(ta, { floor: () => k, box: f, slash: false, options: false, mic: false, check: fits, most: 10 }); c.clip.className = 'clip quiet'; c.clip.textContent = '+ Attach'; c.clip.title = `Attach pictures, PDFs or documents, up to ${MB} MB each. You can also drop files here or paste a picture.`; c.clip.setAttribute('aria-label', 'Attach files');
-  f.append(el('div', 'write', c.el, ta), el('div', 'side', go, c.clip, canListen ? mic : null)); f.files = c; ta.setAttribute('aria-label', 'Message to the manager'); mic.type = 'button'; let stop = null, spoken = false;
-  async function send(text) {
-    text = text.trim(); if (!text && !c.has() || go.disabled) return; const aloud = spoken; spoken = false; stop?.(); hush(); f.busy(true); let files;
-    try { ({ files } = await c.get()); } catch (e) { toast(e.message + ' Remove it to send.'); f.busy(false); return; }
-    ta.value = ''; c.reset(); const done = order('talk', { floor: k, text, files }); setTimeout(redraw, 250);
-    try { await done; await redraw(); if (here() !== k || !f.isConnected) toast('The manager answered. Click the manager to read it.'); else if (aloud) { const a = [...document.querySelectorAll('#p-body .log article:not(.me) .md')].pop(); if (a) speak(a.textContent); } } catch (e) { toast(e.message); if (!ta.value) ta.value = text; f.busy(false); }
+  f.append(el('div', 'write', c.el, ta), el('div', 'side', go, c.clip, canListen ? mic : null)); f.files = c; ta.setAttribute('aria-label', 'Message to the manager'); mic.type = 'button'; let stop = null, spoken = false, turn = 0;
+  async function send(text, own) { // own: the words in the box; a button sends its own words and leaves yours alone
+    text = text.trim(); if (!text && !(own && c.has()) || go.disabled) return; const aloud = spoken, words = ta.value; spoken = false; turn++; stop?.(); hush(); f.busy(true); let files = [], back = () => { };
+    if (own) { ta.value = ''; try { ({ files } = await c.get()); } catch (e) { toast(e.message + ' Remove it to send.'); if (!ta.value) ta.value = words; f.busy(false); return; } back = c.hold(); }
+    const done = order('talk', { floor: k, text, files }); setTimeout(redraw, 250);
+    try { await done; await redraw(); if (here() !== k || !f.isConnected) toast('The manager answered. Click the manager to read it.'); else if (aloud) { const a = [...document.querySelectorAll('#p-body .log article:not(.me) .md')].pop(); if (a) speak(a.textContent); } } catch (e) { toast(e.message); if (own && !ta.value) ta.value = words; back(); f.busy(false); } // only what wasn't sent comes back
   }
   f.send = send; f.busy = on => { go.disabled = on; go.textContent = on ? 'Thinking…' : 'Send'; };
-  f.onsubmit = e => { e.preventDefault(); send(ta.value); }; ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } }; ta.oninput = () => { spoken = false; };
-  mic.onclick = () => { if (stop) return stop(); if (listening()) return; mic.classList.add('on'); mic.textContent = '■ Stop'; stop = listen({ long: true, text: s => { ta.value = s; }, done: (s, bad) => { stop = null; mic.classList.remove('on'); mic.textContent = '● Dictate'; if (s) { ta.value = s; spoken = true; } else if (bad) toast(bad); ta.focus(); } }); };
+  f.onsubmit = e => { e.preventDefault(); send(ta.value, true); }; ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } }; ta.oninput = () => { spoken = false; };
+  mic.onclick = () => { if (stop) return stop(); if (listening()) return; mic.classList.add('on'); mic.textContent = '■ Stop'; const mine = turn; stop = listen({ long: true, text: s => { if (mine === turn) ta.value = s; }, done: (s, bad) => { stop = null; mic.classList.remove('on'); mic.textContent = '● Dictate'; if (mine !== turn) return; if (s) { ta.value = s; spoken = true; } else if (bad) toast(bad); ta.focus(); } }); };
   return f;
 }

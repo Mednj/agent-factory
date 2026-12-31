@@ -10,7 +10,7 @@ let home = '', F = {}; exports.init = (h, f) => { home = path.join(h, 'next'); F
 const data = () => store.get('next', {}), save = () => { store.save('next'); F.changed?.(); };
 const V = floor => data()[floor] ||= { off: false, pieces: [], tip: '', base: '', test: null, fix: null, deploys: [], cmd: '', url: '' };
 exports.on = floor => !data()[floor]?.off; exports.set = (floor, on) => { V(floor).off = !on; save(); };
-exports.has = floor => !!data()[floor]; exports.settings = (floor, { cmd, url }) => { const v = V(floor); if (cmd !== undefined) { v.cmd = one(cmd, 300); v.test = null; } if (url !== undefined) { url = String(url).trim(); if (url && !/^https?:\/\/[^\s/]+/.test(url)) throw new Error('Write the whole address, with https:// in front.'); v.url = url.slice(0, 300); } save(); };
+exports.has = floor => !!data()[floor]; exports.apps = floor => !!data()[floor]?.apps; exports.settings = (floor, { cmd, url, apps }) => { const v = V(floor); if (apps !== undefined) v.apps = apps === true; if (cmd !== undefined) { v.cmd = one(cmd, 300); v.test = null; } if (url !== undefined) { url = String(url).trim(); if (url && !/^https?:\/\/[^\s/]+/.test(url)) throw new Error('Write the whole address, with https:// in front.'); v.url = url.slice(0, 300); } save(); };
 const locks = new Map(), alone = (k, f) => { const p = (locks.get(k) || Promise.resolve()).catch(() => { }).then(f); locks.set(k, p); return p; };
 const id = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12), ref = (floor, x) => `next/${id(floor)}/${x}`;
 const tree = (top, c) => line(top, ['rev-parse', '--verify', '-q', c + '^{tree}']);
@@ -44,14 +44,15 @@ exports.refresh = (floor, dir, w) => alone(floor, async () => {
 exports.lay = async (w, to, under) => { await lay(w, await R.picture(w.path), to); w.base = under; F.saved(w); }; // a repair starts from this picture
 async function lay(w, from, to) { const l = await R.changed(w.top, from, to); await R.checkout(w.path, to, l.filter(f => f.s !== 'D').map(f => f.f)); for (const f of l) if (f.s === 'D') R.remove(w.path, f.f); }
 // A job ended well: its changes become a piece.
-exports.add = (floor, dir, w, { agent, title, said }) => alone(floor, async () => {
+exports.add = (floor, dir, w, { agent, title, said, doc }) => // doc: the job made a document; its helper files stay for the next jobs, and nothing is offered for deployment
+  alone(floor, async () => {
   const v = V(floor), now = await R.picture(w.path), mine = v.fix?.agent === agent ? v.fix : null, old = mine?.piece && v.pieces.find(p => p.id === mine.piece); if (mine) v.fix = null;
   if (now === w.base) { save(); return null; }
   if (old) { // it repaired a clash: the piece is now what it left behind
     const left = []; for (const f of old.files || []) { const b = await R.blob(w.top, now, f); if (b && /^(<{7}|>{7}) /m.test(await maybe(w.top, ['cat-file', 'blob', b]))) left.push(f); }
     if (!left.length) { Object.assign(old, { base: w.base, tree: now, state: 'in', files: null, at: Date.now() }); v.test = null; await put(floor, w.top, old); w.base = now; F.saved(w); save(); return old; } save(); return null;
   }
-  const p = { id: crypto.randomUUID().slice(0, 12), agent, title: one(title, 160), said: String(said || '').slice(0, 1500), base: w.base, tree: now, at: Date.now(), state: 'in', repair: !!mine }; await put(floor, w.top, p);
+  const p = { id: crypto.randomUUID().slice(0, 12), agent, title: one(title, 160), said: String(said || '').slice(0, 1500), base: w.base, tree: now, at: Date.now(), state: 'in', repair: !!mine, doc: !!doc }; await put(floor, w.top, p);
   v.pieces.push(p); v.test = null; w.base = now; F.saved(w); save(); return p; // not part of the tested version yet, so nobody can deploy a list that promises it
 });
 // Work from before, or made outside the factory: a branch, or files in your folder that belong to nothing yet.
@@ -62,6 +63,8 @@ exports.include = (floor, dir, x) => alone(floor, async () => {
   if (v.pieces.some(p => p.tree === t && p.state !== 'out')) throw new Error('This is already among the finished changes.'); const p = { id: crypto.randomUUID().slice(0, 12), agent: '', title: one(title, 160), said: '', base, tree: t, at: Date.now(), state: 'in', from: x }; await put(floor, s.top, p); v.pieces.push(p); v.test = null; save(); return p;
 });
 exports.out = (floor, pid, back) => { const v = V(floor), p = v.pieces.find(p => p.id === pid); if (!p) throw new Error('This piece is no longer here.'); p.state = back ? 'in' : 'out'; p.why = back ? '' : 'You left it out.'; v.tries = 0; v.fix = null; save(); };
+exports.software = (floor, pid) => { const v = V(floor), p = v.pieces.find(p => p.id === pid); if (!p) throw new Error('This piece is no longer here.'); p.doc = false; save(); return p.agent; };
+exports.papers = isDoc => { let n = 0; for (const v of Object.values(data())) for (const p of v.pieces) if (p.doc === undefined && p.agent && isDoc(p.agent)) { p.doc = true; n++; } if (n) save(); }; // work from before 3.5.2
 exports.drop = (floor, pid) => { const v = V(floor), p = v.pieces.find(p => p.id === pid); if (p?.state !== 'out') throw new Error('Leave it out first.'); v.pieces = v.pieces.filter(x => x !== p); if (v.top) forget(v.top, v, p, floor); save(); };
 /* ---------- tests ---------- */
 const json = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }, there = (d, ...f) => f.some(f => fs.existsSync(path.join(d, f)));
@@ -114,7 +117,8 @@ async function step(floor, dir, fetch) {
     const v = await alone(floor, () => build(floor, dir, fetch && !i)); if (!v) return; v.trouble = ''; if (v.sending) return;
     if (v.fix && !F.active(v.fix.agent) && Date.now() - v.fix.at > 60e3) { v.fix = null; save(); } if (v.fix) return; // an agent is on it
     const clash = v.pieces.find(p => p.state === 'clash'); if (clash) { if (await repair(floor, dir, v, clash)) return; continue; }
-    if (!v.pieces.some(p => p.state === 'in') || v.test?.tree === v.tree && v.test.state !== 'fail') return;
+    if (!v.pieces.some(p => p.state === 'in' && !p.doc)) return; // only documents: nothing to test, nothing to send
+    if (v.test?.tree === v.tree && v.test.state !== 'fail') return;
     if (!v.test || v.test.tree !== v.tree) {
       if (F.sandboxed(floor) || F.rule('test') !== 'allow') { v.test = { tree: v.tree, state: 'cant', at: Date.now(), out: F.sandboxed(floor) ? 'This project’s commands only run in Docker, and I can’t test there by myself yet.' : 'Your rules don’t let anyone run the tests without asking.' }; save(); return; }
       const t = v.tree, sha = v.tip, me = v.test = { tree: t, state: 'running', at: Date.now() }; save(); const r = await (testing = testing.catch(() => { }).then(() => trial(floor, v, sha, dir))).catch(e => ({ state: 'cant', out: e.message }));
@@ -201,8 +205,8 @@ exports.dirs = () => Object.keys(data()).map(f => path.normalize(path.join(home,
 exports.included = floor => new Set((data()[floor]?.pieces || []).filter(p => p.from).map(p => p.from));
 exports.of = agent => { for (const [floor, v] of Object.entries(data())) { const p = v.pieces.filter(p => p.agent === agent).pop(); if (p) return { floor, piece: p, v }; const d = v.deploys.find(d => d.items.some(i => i.agent === agent)); if (d) return { floor, deploy: d, v }; } return null; };
 exports.view = floor => {
-  const v = data()[floor]; if (!v) return { on: true, pieces: [], deploys: [], state: 'empty', text: 'Nothing new is waiting to go out.' }; const l = v.pieces.filter(p => p.state !== 'out'), t = v.test?.tree === v.tree ? v.test : null, n = l.filter(p => !p.repair).length;
-  const [state, text] = v.off ? ['off', ''] : v.sending ? ['sending', 'On its way to production…'] : !l.length ? ['empty', 'Nothing new is waiting to go out.'] : v.trouble && !v.fix ? ['trouble', 'I am stuck: ' + v.trouble] : v.fix?.piece ? ['fixing', 'Two agents changed the same thing. One of them is fitting it together.'] : v.fix ? ['fixing', 'The tests of the whole failed. An agent is repairing it.'] : l.some(p => p.state === 'clash') ? ['building', 'I am fitting the work together.']
+  const v = data()[floor]; if (!v) return { on: true, pieces: [], deploys: [], state: 'empty', text: 'Nothing new is waiting to go out.' }; const l = v.pieces.filter(p => p.state !== 'out'), t = v.test?.tree === v.tree ? v.test : null, n = l.filter(p => !p.repair && !p.doc).length;
+  const [state, text] = v.off ? ['off', ''] : v.sending ? ['sending', 'On its way to production…'] : !l.length ? ['empty', 'Nothing new is waiting to go out.'] : !v.fix && l.every(p => p.doc && p.state === 'in') ? ['kept', 'Nothing new is waiting to go out.'] : v.trouble && !v.fix ? ['trouble', 'I am stuck: ' + v.trouble] : v.fix?.piece ? ['fixing', 'Two agents changed the same thing. One of them is fitting it together.'] : v.fix ? ['fixing', 'The tests of the whole failed. An agent is repairing it.'] : l.some(p => p.state === 'clash') ? ['building', 'I am fitting the work together.']
     : !t || t.state === 'running' ? ['testing', 'I am testing everything together.'] : t.state === 'ok' ? ['ready', t.tests ? 'Everything together passed its tests. Ready to deploy.' : 'It builds without errors, but this project has no tests, so I can’t promise that it works.'] : t.state === 'none' ? ['untested', 'This project has no tests, so I can’t promise that this version works.'] : t.state === 'before' ? ['untested', 'The tests fail, but they already failed before this work, so they prove nothing.'] : t.state === 'cant' ? ['untested', 'I couldn’t test this version: ' + one(t.out, 200)] : ['fixing', 'The tests of the whole failed. I am looking for an agent to repair it.'];
-  return { on: !v.off, state, text, running: v.test?.state === 'running' || v.main0?.state === 'running', tree: v.tree, n, log: t && ['fail', 'before', 'cant'].includes(t.state) ? String(t.out || '').slice(-3000) : '', agent: v.fix?.agent || '', cmd: v.cmd, ran: t?.cmd || '', url: v.url, tests: !!t?.tests, pieces: v.pieces.filter(p => !p.repair).map(p => ({ id: p.id, agent: p.agent, title: p.title, said: one(p.said, 400), at: p.at, state: p.state, why: p.why || '' })), deploys: v.deploys.slice(0, 6).map((d, i) => ({ id: d.id, at: d.at, state: d.state, text: d.text, url: d.url, items: d.items, tested: d.tested, undone: !!d.undone, back: !!d.back, can: !i && !d.back && !d.undone && ['live', 'sent', 'failed', 'here', 'checking'].includes(d.state) })) };
+  return { on: !v.off, apps: !!v.apps, state, text, running: v.test?.state === 'running' || v.main0?.state === 'running', tree: v.tree, n, log: t && ['fail', 'before', 'cant'].includes(t.state) ? String(t.out || '').slice(-3000) : '', agent: v.fix?.agent || '', cmd: v.cmd, ran: t?.cmd || '', url: v.url, tests: !!t?.tests, pieces: v.pieces.filter(p => !p.repair).map(p => ({ id: p.id, agent: p.agent, title: p.title, said: one(p.said, 400), at: p.at, state: p.state, why: p.why || '', doc: !!p.doc })), deploys: v.deploys.slice(0, 6).map((d, i) => ({ id: d.id, at: d.at, state: d.state, text: d.text, url: d.url, items: d.items, tested: d.tested, undone: !!d.undone, back: !!d.back, can: !i && !d.back && !d.undone && ['live', 'sent', 'failed', 'here', 'checking'].includes(d.state) })) };
 };

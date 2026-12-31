@@ -5,7 +5,7 @@ import { goTo, floors, toast } from './game.js';
 import { ago, sure, refreshPanel, hire, redraw } from './panels.js';
 import { nameOf } from './names.js';
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x != null && x !== '')); return e; }, s_ = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-export const placeColor = p => p.ask ? '#ffc44d' : p.code === 'live' ? '#7fd06a' : '#a9c4e0';
+export const placeColor = p => p.ask ? '#ffc44d' : ['live', 'doc'].includes(p.code) ? '#7fd06a' : '#a9c4e0';
 export function placeTag(p) { const e = el('span', 'tag', p.label); e.style.setProperty('--c', placeColor(p)); e.title = p.text; return e; }
 const button = (label, f, c = '') => { const b = el('button', c, label); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await f(); } catch (e) { toast(e.message); } b.disabled = false; }; return b; };
 const LANE = 16, X = l => 11 + l * LANE, NS = 'http://www.w3.org/2000/svg';

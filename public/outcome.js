@@ -2,6 +2,7 @@
 // so the tests can load it. g: the goal (server.js, goalsOf), v: the finished changes of its floor (next.js, view).
 export function outcome(g, v) {
   const w = g.where, NOTHING = 'nothing.', say = (look, title, todo, more = '', deploy = false) => ({ look, title, todo, more, deploy });
+  if (g.results?.length) { const n = g.results.length; return { ...say('done', n > 1 ? 'Done. Here are your files.' : 'Done. Here is your file.', NOTHING, 'Saved in ' + [...new Set(g.results.map(f => f.folder))].join(' and ')), files: true }; } // a document is finished when it exists: nothing about versions or going live
   if (g.state === 'answered') return say('done', 'Done. Nothing in the project had to change.', NOTHING);
   if (w?.deploy) return w.deploy === 'live' ? say('live', 'Done, and it is live.', NOTHING, w.text) : w.deploy === 'undone' ? say('bad', 'It was live, and you took it back out.', 'nothing. Tell me if you want it again.')
     : w.deploy === 'failed' ? say('bad', 'It was sent out, but there is a problem.', 'open Changes at the top to go back, or tell me to fix it.', w.text) : w.deploy === 'here' ? say('live', 'Done, and it is in your project on this computer.', NOTHING, w.text) : say('busy', 'Done. It is on its way out now.', 'nothing. I am watching it.', w.text);

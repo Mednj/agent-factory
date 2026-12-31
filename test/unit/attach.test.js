@@ -41,7 +41,7 @@ test('the manager reads what you attached, the conversation keeps it, and the wo
   const H = fs.mkdtempSync(path.join(T, 'home-')), was = runner.quick, calls = [], given = []; talk.init(H);
   const pic = await send('mockup.png', 'png'), pdf = await send('spec.pdf', '%PDF'), files = desk.forTalk([pic.id, pdf.id]);
   const d = { name: 'shop', about: '', agents: [], tasks: [], reviews: [], code: null, limit: 0, next: { on: true, state: 'empty', text: '', pieces: [], deploys: [], had: [] } };
-  const say = async (said, result) => { runner.quick = async (args, o) => (calls.push({ args, input: o.input }), { out: JSON.stringify({ result }), err: '' }); await talk.ask('k', H, said, async () => d, () => { }, () => { }, async (goal, words, ids) => given.push({ goal, words, ids })); return talk.log('k'); };
+  const say = async (said, result) => { runner.quick = async (args, o) => (calls.push({ args, input: o.input }), { out: JSON.stringify({ result }), err: '' }); await talk.ask('k', H, said, async () => d, () => { }, () => { }, async (goal, words, on, ids) => given.push({ goal, words, ids })); return talk.log('k'); };
   try {
     let l = await say({ text: 'Build the page like this', files }, 'It shows a blue header.\n>> start: Build the product page like the mockup, following the spec');
     const me = l.at(-2), c = calls[0]; assert.deepStrictEqual(me.files, [{ id: pic.id, name: 'mockup.png', size: 3, kind: 'picture' }, { id: pdf.id, name: 'spec.pdf', size: 4, kind: 'pdf' }], 'the message keeps its files, without paths');

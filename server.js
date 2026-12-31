@@ -5,7 +5,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), goals = require('./goals'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk'), upcoming = require('./next');
+const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), goals = require('./goals'), results = require('./results'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk'), upcoming = require('./next');
 
 const argv = process.argv.slice(2);
 const flag = n => argv.includes('--' + n);
@@ -365,8 +365,13 @@ function card(r) { // show the whole request, never a shortened one: this is wha
 const places = new Map(), shipped = new Map(), spaces = new Map(); let looking = false; // agent id -> place; floor key -> when we looked; floor key -> agents' own workspaces with work in them
 /* ---------- the next version (next.js): agents work side by side, and you only decide what goes out ---------- */
 const managed = f => !!f?.path && upcoming.on(f.key) && !flag('demo');
-async function collect(f, id, { ok, title, said }) { // a job ended: what it made becomes part of the next version
-  const w = workspace.of(id); if (!w || !managed(f) || !ok) return; const p = await upcoming.add(f.key, f.path, w, { agent: id, title, said }); if (p) { review.settle(id); w.brought++; }
+async function paper(f, id, r, since) { // a job ended well: if its result is a document, that file goes to your project folder right away (results.js)
+  if (!r.ok) return false; const w = workspace.of(id); let changed = []; if (w) try { changed = (await review.changed(w.top, w.base, await review.picture(w.path))).map(x => x.f); } catch { }
+  let made = null; try { made = results.take(id, { text: r.text, from: w?.path || f.path, top: w?.top || f.path, since, changed }); } catch (e) { notice(`${f.name}: I couldn’t save the finished file in your project folder: ${e.message}`); } r.text = results.split(r.text).text; if (!made) return false;
+  for (const x of made.failed) notice(`${f.name}: I couldn’t save a finished file in your project folder. ${x}`); if (made.files.length) notice(`${f.name}: done. ${made.files.map(x => path.basename(x.path)).join(', ')} is in ${path.dirname(made.files[0].path)}`, 'ready'); return !!made.files.length;
+}
+async function collect(f, id, { ok, title, said, doc }) { // a job ended: what it made becomes part of the next version
+  const w = workspace.of(id); if (!w || !managed(f) || !ok) return; const p = await upcoming.add(f.key, f.path, w, { agent: id, title, said, doc }); if (p) { review.settle(id); w.brought++; }
 }
 const edits = new Map(); // floor -> file -> who changed it last, among the agents working right now
 function shared(w, tool, input, cwd) { // the first time an agent touches a file that a colleague is changing, it hears about it
@@ -388,7 +393,7 @@ function helpersOf(s) { // everyone this agent sent out, also those who left: th
 const helped = new Map();
 function goalsOf(f) { // the manager's goals, with what is true about them right now
   return goals.view(f.key).map(g => { const s = g.agent ? byId(g.agent) : null, on = g.state === 'doing', v = on && s ? s.view(Date.now()) : null, h = s ? helpersOf(s) : g.helpers, u = g.state === 'ready' && !flag('demo') ? upcoming.of(g.agent) : null;
-    return { ...g, helpers: h.length ? h : g.helpers, tokens: s ? s.tokens + h.reduce((n, x) => n + x.tokens, 0) : g.tokens, status: v?.status || '', doing: v?.doing || '', steps: v?.tasks || [0, 0], where: u?.deploy ? { deploy: u.deploy.undone ? 'undone' : u.deploy.state, text: u.deploy.text || '' } : u?.piece ? { piece: u.piece.state, text: u.piece.why || '' } : g.state === 'ready' && flag('demo') ? { piece: 'in', text: '' } : null }; });
+    return { ...g, results: results.view(g.agent), helpers: h.length ? h : g.helpers, tokens: s ? s.tokens + h.reduce((n, x) => n + x.tokens, 0) : g.tokens, status: v?.status || '', doing: v?.doing || '', steps: v?.tasks || [0, 0], where: u?.deploy ? { deploy: u.deploy.undone ? 'undone' : u.deploy.state, text: u.deploy.text || '' } : u?.piece ? { piece: u.piece.state, text: u.piece.why || '' } : g.state === 'ready' && flag('demo') ? { piece: 'in', text: '' } : null }; });
 }
 function bossOf(f, now, v) { // what the manager is doing on this floor, and the room that fits it; v: the next version
   const g = goals.current(f.key), s = g && [...sessions.values()].find(s => s.id === g.agent), st = s?.status(now), on = g?.state === 'doing', tool = x => x?.events.findLast(e => e.kind === 'tool') || null, out = on && s ? [...sessions.values()].filter(h => h.sub?.parent === s.id && ['working', 'thinking', 'waiting'].includes(h.status(now))) : [], check = out.map(tool).find(e => e?.state === 'run' && goals.checking(e.body));
@@ -413,6 +418,7 @@ function warnings(f, v, said) { // after a job in your folder: a clash it report
 }
 ship.own = dir => { const l = workspace.all().filter(w => w.status === 'open'); return { dirs: new Set([...l.map(w => path.normalize(w.path)), ...upcoming.dirs()]), branches: new Set(l.map(w => w.branch)) }; };
 async function whereIs(s, f) {
+  const made = results.view(s.id); if (made.length) { const v = { code: 'doc', label: 'Done', text: `${made.map(x => x.name).join(', ')}: saved in ${made[0].folder}`, ask: false, files: made }; places.set(s.id, v); return v; }
   const u = managed(f) && upcoming.of(s.id); if (u) { const p = u.piece ? { in: ['next', 'Ready, not live yet', 'Finished and put together with the other finished work. It goes live when you press Deploy to production at the manager.'], clash: ['next', 'Being fitted in', 'It touches the same lines as other work. An agent is putting them together.'], out: ['out', 'Left out', u.piece.why || 'It doesn’t go out with the other changes.'] }[u.piece.state] : u.deploy.state === 'live' ? ['live', 'Done, live', u.deploy.text] : u.deploy.state === 'failed' ? ['failed', 'Deployment failed', u.deploy.text] : ['main', 'Deployed', u.deploy.text], v = { code: p[0], label: p[1], text: p[2], ask: p[0] === 'failed' }; places.set(s.id, v); return v; }
   const put = p => { if (p) places.set(s.id, p); return p; }, w = workspace.all().find(w => w.agent === s.id), P = (code, label, text, ask = false) => ({ code, label, text, ask });
   if (w?.status === 'open') { const n = (await workspace.list(f.key)).find(x => x.agent === s.id)?.files || 0; if (n) return put(P('space', 'Not in your project', `${n} changed file${n > 1 ? 's are' : ' is'} only in this agent’s own workspace. Bring ${n > 1 ? 'them' : 'it'} into your project at the review desk.`, true)); }
@@ -466,11 +472,12 @@ async function start({ floor, text, mode = 'auto', model, effort, files, title, 
   preparing.set(id, floor); let w = null; begun?.(id); try { w = await placeOf(f, id, name, resume); if (w) cwd = w.path; if (repair && !w) throw new Error('A repair needs its own copy of the project.'); if (tree) await upcoming.lay(w, tree, under); await review.begin(floor, id, name, cwd || f.path, w?.branch); } finally { preparing.delete(id); }
   try {
     if (access.why(id, floor)) { if (mode === 'auto') mode = 'default'; if (mode !== 'plan') text += '\n\n' + NO_QUESTIONS; } // auto: Claude's own checks would still block steps you allowed
+    const since = Date.now(); if (!resume && !upcoming.apps(floor)) text += '\n\nThe owner’s connected apps (Notion, Gmail and so on) are off here. If this work can’t be done without one, do the rest and say which one you need.';
     text += together(f, id, !w);
     const kept = desk.remember(id, { dirs, mode, model: model || '', effort: effort || '' });
-    runner.run({ id, cwd: cwd || f.path, text: String(text), mode, model, effort, dirs: kept.dirs, resume, done: r => {
+    runner.run({ id, cwd: cwd || f.path, text: String(text), mode, model, effort, dirs: kept.dirs, resume, apps: upcoming.apps(floor), done: r => {
       finishing.set(id, floor); if (sandbox.of(floor).on) sandbox.clean(id); if (!done && !r.ok && !r.stopped && !r.limited) notice('An agent stopped with a problem: ' + (r.why || 'no details given')); if (r.ok) team.earn(floor, 10, 'turns');
-      review.end(id).then(v => { if (!w) warnings(f, v, r.text); return collect(f, id, { ok: r.ok, title: name, said: r.text }); }).catch(e => notice(`${f.name}: I couldn’t add an agent’s work to the finished changes: ${e.message}`)).finally(() => { finishing.delete(id); if (!repair && goals.has(id)) { const s = byId(id), h = helpersOf(s); goals.ended(id, r, { piece: !!upcoming.of(id)?.piece || !managed(f) && review.forAgent(id)?.status === 'open', helpers: h, tokens: s ? s.tokens + h.reduce((n, x) => n + x.tokens, 0) : 0 }); } done?.(r); if (managed(f)) { if (r.ok && !upcoming.of(id)?.piece) team.ready(id, true); upcoming.advance(f.key, f.path); } if (!r.limited && (r.ok || r.stopped)) next(id); if (r.ok && !managed(f)) tellWhere(id, floor).catch(() => { }); soon(); });
+      review.end(id).then(async v => { if (!w) warnings(f, v, r.text); const doc = !repair && await paper(f, id, r, since); return collect(f, id, { ok: r.ok, title: name, said: r.text, doc }); }).catch(e => notice(`${f.name}: I couldn’t add an agent’s work to the finished changes: ${e.message}`)).finally(() => { finishing.delete(id); if (!repair && goals.has(id)) { const s = byId(id), h = helpersOf(s); goals.ended(id, r, { piece: !!upcoming.of(id)?.piece || !managed(f) && review.forAgent(id)?.status === 'open', helpers: h, tokens: s ? s.tokens + h.reduce((n, x) => n + x.tokens, 0) : 0 }); } done?.(r); if (managed(f)) { if (r.ok && !upcoming.of(id)?.piece) team.ready(id, true); upcoming.advance(f.key, f.path); } if (!r.limited && (r.ok || r.stopped)) next(id); if (r.ok && !managed(f)) tellWhere(id, floor).catch(() => { }); soon(); });
     } }); runner.runs.get(id).floor = floor;
   } catch (e) { review.end(id); throw e; } return id;
 }
@@ -489,7 +496,7 @@ function round(b) {
   b.round++; b.state = 'running'; b.back = 0;
   const extra = (queues.get(b.id) || []).map(m => desk.attach(m.text, m.files)); queues.delete(b.id); const kept = desk.remember(b.id, { dirs: [...(b.dirs || []), ...extra.flatMap(x => x.dirs)], mode: b.mode, model: b.model || '', effort: b.effort || '' });
   const mode = b.mode === 'auto' && access.why(b.id, b.floor) ? 'default' : b.mode;
-  runner.run({ id: b.id, cwd: b.cwd, text: boostText(b) + extra.map(x => '\n\nA message from me: ' + x.text).join(''), mode, model: b.model, effort: b.effort, dirs: kept.dirs, resume: b.round > 1, done: async r => {
+  runner.run({ id: b.id, cwd: b.cwd, text: boostText(b) + extra.map(x => '\n\nA message from me: ' + x.text).join(''), mode, model: b.model, effort: b.effort, dirs: kept.dirs, resume: b.round > 1, apps: upcoming.apps(b.floor), done: async r => {
     if (sandbox.of(b.floor).on) sandbox.clean(b.id); if (r.ok) team.earn(b.floor, 15, 'rounds'); b.said = cut(r.text, 1500); await review.end(b.id, b.state === 'running' && r.ok); if (b.state !== 'running') return boosted(b); b.bad = r.ok ? 0 : b.bad + 1;
     if (r.stopped) endBoost(b, 'You stopped it.');
     else if (r.limited) { const l = health.state.limit; if (b.resume && l?.until) { b.state = 'paused'; b.back = l.until + 60e3; } else endBoost(b, 'It used everything up to your usage limit.'); }
@@ -554,12 +561,12 @@ const ACTIONS = {
   async talk({ floor, text, files }) { // a question for the floor's manager; the answer lands in the conversation
     const f = flag('demo') ? [...floors.values()].find(f => f.key === known(floor)) : real(floor), now = () => { nudge++; soon(); };
     if (flag('demo')) { talk.demo(f.key, text, floorFacts(f)); now(); return {}; }
-    await talk.ask(f.key, f.path, { text, files: desk.forTalk(files) }, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now, async (goal, words, ids) => { if (!managed(f)) throw new Error('On this floor you handle git yourself.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer.'); goals.give(f.key, goal, ids || [], words); goals.tick(Date.now()); }); return {};
+    await talk.ask(f.key, f.path, { text, files: desk.forTalk(files) }, async () => { await Promise.all([lookAt(f, true), manager.facts(f.path)]); return floorFacts(f); }, health.limit, now, async (goal, words, on, ids = []) => { if (!managed(f)) throw new Error('On this floor you handle git yourself.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer.'); const g = on && goals.view(f.key).find(g => g.id === on); if (g?.state === 'doing') await ACTIONS.message({ id: g.agent, text: words, mode: 'auto', files: ids }); else if (g) goals.more(on, goal, words, ids); else goals.give(f.key, goal, ids, words); goals.tick(Date.now()); }); return {};
   },
-  async next({ floor, what, id, tree, anyway, cmd, url }) { // your clicks on the next version
+  async next({ floor, what, id, tree, anyway, cmd, url, apps }) { // your clicks on the next version
     const f = real(floor), go = () => { upcoming.advance(f.key, f.path, true); return {}; }; if (what === 'deploy') { const r = await upcoming.deploy(f.key, f.path, { tree, anyway }); await lookAt(f, false); return r; }
     if (what === 'undo') { const r = await upcoming.undo(f.key, f.path, id); await lookAt(f, false); return r; } if (what === 'include') { await upcoming.include(f.key, f.path, id); return go(); } if (what === 'leave') { await ship.act(f.path, 'ignore', { id }); await lookAt(f, false); return {}; }
-    if (what === 'out' || what === 'back') { upcoming.out(f.key, id, what === 'back'); return go(); } if (what === 'drop') { upcoming.drop(f.key, id); return {}; } if (what === 'settings') { upcoming.settings(f.key, { cmd, url }); return go(); } if (what === 'check') return go(); if (what === 'on' || what === 'off') { upcoming.set(f.key, what === 'on'); return what === 'on' ? go() : {}; } throw new Error('Unknown action.');
+    if (what === 'out' || what === 'back') { upcoming.out(f.key, id, what === 'back'); return go(); } if (what === 'drop') { upcoming.drop(f.key, id); return {}; } if (what === 'software') { results.software(upcoming.software(f.key, id)); return go(); } if (what === 'settings') { upcoming.settings(f.key, { cmd, url, apps }); return cmd === undefined && url === undefined ? {} : go(); } if (what === 'check') return go(); if (what === 'on' || what === 'off') { upcoming.set(f.key, what === 'on'); return what === 'on' ? go() : {}; } throw new Error('Unknown action.');
   },
   async task_now({ floor, text, prio, kind, done, goal, files }) { desk.attach('', files); const f = real(floor), t = team.add(f.key, text, { mode: 'auto', prio, kind, done, goal, files }); await team.start(t.id); return t; }, // the manager proposed it and you said yes: it starts at once
   async goal({ floor, text, files }) { const f = real(floor); if (!managed(f)) throw new Error('On this floor you handle git yourself. Let the manager do it first, under Technical details.'); if (!runner.ready()) throw new Error('Claude Code isn’t installed as a command on this computer, so I can’t start.'); desk.attach('', files); const g = goals.give(f.key, text, files); goals.tick(Date.now()); return { id: g.id }; }, // you give the manager a goal and it carries it out
@@ -645,6 +652,7 @@ const ACTIONS = {
   async sandbox({ floor, on, image, network }) { if (flag('demo')) throw new Error('This is the demo. Open the factory with start to use the sandbox.'); return sandbox.set(known(floor), { on, image, network }); },
   buy: ({ item, floor }) => (team.buy(item, known(floor)), {}), mission: ({ what, extra }) => (team.did(what, extra), {}), claim() { return { got: team.claim() };
   },
+  open_file({ agent, n, how }) { if (flag('demo')) throw new Error('This is the demo.'); results.open(String(agent || ''), Number(n) || 0, how === 'folder' ? 'folder' : 'open', notice); return {}; },
   stop({ id }) { runner.stop(id); return {}; },
 };
 function readBody(req, max, cb) { let b = [], n = 0; req.on('data', d => { n += d.length; if (n > max) req.destroy(); else b.push(d); }).on('end', () => { let j; try { j = JSON.parse(Buffer.concat(b).toString('utf8')); } catch { } cb(j && typeof j === 'object' ? j : null); }); }
@@ -713,11 +721,20 @@ function recentOf(f, now) { // the floor's sessions of the last days, newest fir
   return recent.sort((a, b) => b.at - a.at);
 }
 // Everything the manager knows when you talk to it (talk.js): who is here, who was here lately, tasks, reviews and git.
+function withoutPapers(f, c) { // finished documents in your folder are yours to keep: nobody asks whether they should go out
+  const top = !flag('demo') && ship.last(f.path)?.top; if (!c?.dirty?.length || !top) return c; const mine = results.paths(); return { ...c, dirty: c.dirty.map(d => { if (d.folder || d.n > d.files.length) return d; const files = d.files.filter(x => !mine.has(results.low(path.join(top, x)))); return { ...d, files, n: files.length }; }).filter(d => d.n) };
+}
+async function oldPapers() { // documents finished before the factory knew about them: show the file instead of a deployment
+  for (const f of floors.values()) if (f.path && managed(f)) for (const g of goals.view(f.key)) {
+    const w = g.agent && workspace.of(g.agent); if (!w || results.of(g.agent) || !['ready', 'answered'].includes(g.state) || !fs.existsSync(w.path)) continue; const p = upcoming.of(g.agent)?.piece;
+    try { results.take(g.agent, { text: g.said, from: w.path, top: w.top, since: w.at + 4000, changed: p ? (await review.changed(w.top, p.base, p.tree)).map(x => x.f) : [], old: true }); } catch (e) { console.error('An older document: ' + e.message); }
+  } upcoming.papers(results.isDoc); soon();
+}
 function floorFacts(f, recent = recentOf(f, Date.now()), now = Date.now()) {
   const here = [...sessions.values()].filter(s => s.floor === f && s.events.length && !s.gone(now) && !s.sub), ids = new Set(here.map(s => s.id)), b = team.board(f.key), t = health.state.limit;
   const agents = here.map(s => { const v = s.view(now); return { id: s.id, chat: s instanceof Chat, status: v.status, title: oneLine(plain(v.title), 200), doing: v.doing, now: s.tasks.find(t => t.status === 'in_progress')?.text || '', me: goals.has(s.id), tasks: v.tasks, files: [...s.files.keys()].slice(-6), last: s.last || now, place: v.place, said: oneLine(plain(s.events.findLast(e => e.kind === 'say')?.text || ''), 600) }; }).sort((a, b) => b.last - a.last).slice(0, 25);
   for (const r of recent.slice(0, 14)) { const id = path.basename(r.file, '.jsonl'); if (ids.has(id) || agents.length > 30) continue; const title = sessions.get(r.file)?.title || titleOf(r.file, r.size); if (title) agents.push({ id, me: goals.has(id), status: 'gone', title: oneLine(title, 200), last: r.at, place: places.get(id), said: oneLine(plain(lastWords(r.file, r.size)), 600) }); }
-  return { goals: goals.view(f.key), next: flag('demo') ? demoNext(f.name) : managed(f) && codeOf(f)?.git ? { ...upcoming.view(f.key), had: [...upcoming.included(f.key)] } : null, name: f.name, about: manager.brief(f.key)?.about || manager.about(f.path), agents, code: codeOf(f), tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })), reviews: review.of(f.key).filter(r => r.status === 'open'), boost: boostView(boosts.get(f.key)), limit: t?.until || 0 };
+  return { goals: goals.view(f.key).map(g => ({ ...g, results: results.view(g.agent) })), next: flag('demo') ? demoNext(f.name) : managed(f) && codeOf(f)?.git ? { ...upcoming.view(f.key), had: [...upcoming.included(f.key)] } : null, name: f.name, about: manager.brief(f.key)?.about || manager.about(f.path), agents, code: withoutPapers(f, codeOf(f)), tasks: b.tasks.map(t => ({ ...t, place: places.get(t.agent) })), reviews: review.of(f.key).filter(r => r.status === 'open'), boost: boostView(boosts.get(f.key)), limit: t?.until || 0 };
 }
 const demoNext = name => require('./demo').next(name);
 async function floorDetail(key) {
@@ -834,7 +851,7 @@ server.listen(PORT, '127.0.0.1', () => {
     if (soft && runner.active(b.id)) { b.state = 'ended'; b.why = 'The night was over.'; notice(`Boost on ${floorName(k)} ends after this round. The night was over.`); return b.id; }
     endBoost(b, 'The night was over.'); return '';
   }, collected: k => upcoming.on(k) && !flag('demo'), limit: () => health.view(Date.now()).limit, tokens: () => [...sessions.values()].reduce((n, s) => n + (s.tokens || 0), 0), notice, name: floorName, stop: id => { if (runner.active(id)) runner.stop(id); } }); team.recover(); review.init({ notice });
-  goals.init({ launch, limit: () => health.view(Date.now()).limit, notice, name: floorName, ready: () => runner.ready(), here: k => [...floors.values()].some(f => f.key === k && f.path && !isRemoved(f)), known: id => !!byId(id), changed: () => { nudge++; soon(); } }, flag('demo')); talk.init(HOME, id => goals.has(id));
+  goals.init({ launch, limit: () => health.view(Date.now()).limit, notice, name: floorName, ready: () => runner.ready(), here: k => [...floors.values()].some(f => f.key === k && f.path && !isRemoved(f)), known: id => !!byId(id) && !workspace.closed(id), changed: () => { nudge++; soon(); } }, flag('demo')); talk.init(HOME, id => goals.has(id));
   upcoming.init(HOME, { launch, notice, name: floorName, changed: () => { nudge++; soon(); }, sync: l => { for (const p of l) if (p.agent) team.ready(p.agent, p.state === 'in'); }, active: a => !!a && (runner.active(a) || preparing.has(a) || finishing.has(a)), space: a => workspace.of(a), saved: w => workspace.saved(w), rule: id => policy.rules().find(r => r.id === id)?.do, sandboxed: k => sandbox.of(k).on, landed: (k, agents) => { team.shipped(agents); team.earn(k, 40, 'reviews'); } });
   if (!flag('demo')) {
     const was = JSON.parse(JSON.stringify(store.get('live', {}))); // before persist() writes the new, empty state
@@ -843,7 +860,7 @@ server.listen(PORT, '127.0.0.1', () => {
     manager.init(HOME); runner.init({ home: HOME, port: PORT, onChange: soon, notice, onLimit: health.limit, onInit: desk.learn }, () => health.init({ cfg: roots[0], home: HOME, changed: soon }));
     const f = path.join(HOME, 'running.json'); fs.writeFileSync(f, JSON.stringify({ port: PORT }));
   }
-  loop(); openBrowser(home);
+  loop(); openBrowser(home); if (!flag('demo')) setTimeout(() => oldPapers().catch(e => console.error('Older documents: ' + e.message)), 4000).unref();
   // `.deployed` is written by launch.js when it installs a new commit from the stable branch, so that counts as an update too.
   const build = () => { const v = versionNow(); let d = ''; try { d = fs.readFileSync(path.join(__dirname, '.deployed'), 'utf8').trim(); } catch { } return v && v + (d ? ' ' + d.slice(0, 7) : ''); }, BUILD = build();
   let seen = ''; if (process.env.FACTORY_SUPERVISED) setInterval(() => { // updated on disk: start again with the new version, but never while someone works

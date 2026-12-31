@@ -28,6 +28,8 @@ test('what you ask for starts at once, what the manager comes up with waits for 
     let m = await say('I start on it now.\n>> start: Make the header blue on every page', async (goal, words) => given.push([goal, words])); assert.deepStrictEqual(given, [['Make the header blue on every page', 'Make the header blue']]); assert.deepStrictEqual(m.do, []); assert.equal(m.text, 'I start on it now.');
     m = await say('An idea:\n>> goal: Add a footer', async () => assert.fail('it waits for you')); assert.equal(m.do[0].what, 'goal');
     m = await say('>> start: Make it blue', async () => { throw new Error('Claude Code isn’t there.'); }); assert.match(m.text, /couldn’t start: Claude Code isn’t there/); assert.equal(m.do[0].what, 'goal', 'a button to try again');
+    d.goals = [{ id: 'g1', agent: 'a1', text: 'Make a CV', state: 'answered', why: '', said: 'Which items?' }]; const got = []; m = await say('I go on.\n>> continue B1: Items 1 and 2', async (...x) => got.push(x)); assert.deepStrictEqual(got, [['Items 1 and 2', 'Make the header blue', 'g1', []]]); assert.deepStrictEqual(m.do, []);
+    m = await say('>> continue B7: Items 1', async () => assert.fail('there is no such goal')); assert.deepStrictEqual(m.do, []);
     assert.match(talk.facts(d).text, /READY, NOT LIVE YET/);
   } finally { runner.quick = was; talk.init(''); fs.rmSync(T, { recursive: true, force: true }); }
 });

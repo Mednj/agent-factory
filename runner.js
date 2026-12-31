@@ -22,9 +22,11 @@ exports.find = then => execFile(WIN ? 'where' : 'which', ['claude'], { windowsHi
   exe = (WIN ? l.find(f => /\.exe$/i.test(f)) || l.find(f => /\.(cmd|bat)$/i.test(f)) : l[0]) || null; looked = true; onChange(); then?.();
 });
 // Every argument here is written by the factory. Text from you or a project only ever goes in through stdin.
-function claude(args, opt) {
+// Your connected claude.ai apps (Notion, Gmail…) add thousands of tokens to every step, so an agent only gets them on a floor where you switched them on.
+function claude(args, { apps = false, ...opt }) {
   const shell = WIN && !/\.exe$/i.test(exe), env = { ...process.env, AGENT_FACTORY_PORT: String(port) };
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'FACTORY_KEY', 'FACTORY_SUPERVISED']) delete env[k];
+  if (!apps) env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';
   env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ||= String(WAIT); env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS ||= String(HELPERS);
   return spawn(shell ? `"${exe}"` : exe, shell ? args.map(a => `"${a}"`) : args, { env, shell, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, ...opt });
 }
@@ -42,12 +44,12 @@ function kill(c) {
 const answer = (said, last) => { const long = said.reduce((a, b) => b.length > a.length ? b : a, ''); return last.length < 200 && long.length > 2 * last.length ? long + '\n\n' + last : last; };
 const active = id => { const r = runs.get(id); return !!r && !r.ended; };
 exports.active = active;
-exports.run = ({ id, cwd, text, mode, model = '', effort = '', dirs = [], resume, done }) => {
+exports.run = ({ id, cwd, text, mode, model = '', effort = '', dirs = [], resume, apps = false, done }) => {
   if (!exe) throw new Error('Claude Code isn’t installed as a command on this computer, so I can’t start agents from here.');
   if (!UUID.test(id)) throw new Error('That request isn’t valid.'); exports.check({ mode, model, effort });
   if (active(id)) throw new Error('This agent is still busy.');
   if (!fs.existsSync(cwd)) throw new Error('The project folder is gone: ' + cwd);
-  dirs = dirs.filter(d => fs.existsSync(d)); const child = claude([...(dirs.length ? ['--add-dir', ...dirs] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '-p', '--output-format', 'stream-json', '--verbose', resume ? '--resume' : '--session-id', id, '--permission-mode', mode, '--settings', settings], { cwd });
+  dirs = dirs.filter(d => fs.existsSync(d)); const child = claude([...(dirs.length ? ['--add-dir', ...dirs] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '-p', '--output-format', 'stream-json', '--verbose', resume ? '--resume' : '--session-id', id, '--permission-mode', mode, '--settings', settings], { cwd, apps });
   const r = { child, ended: 0, stopped: false, limited: false, result: '', cwd, dirs, mode, checked: 0, unsafe: false }; runs.set(id, r); // cwd and dirs: the agent's workspace, for the rules
   let tail = '', rest = '', failed = false, cut = false, errs = ''; const names = new Map(), said = [];
   child.stdout.setEncoding('utf8'); child.stdout.on('data', d => {

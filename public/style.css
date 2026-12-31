@@ -178,3 +178,5 @@ ol.plan{margin:0;padding:0;list-style:none;display:grid;gap:8px}ol.plan>li{backg
 @media(max-width:620px){#panel[data-tab][open]{width:100vw;max-width:none;height:100dvh;max-height:none}.ptabs{flex-wrap:nowrap!important;overflow-x:auto}.ptabs button{padding:8px 9px;font-size:14px;white-space:nowrap}.log article,.log .goal{max-width:100%;width:auto}.log .goal{width:100%}.say .side .yes{min-width:76px}}
 .say .write{flex:1;min-width:0;display:flex;flex-direction:column}.say .write .compose{margin:0}.say .write .tools{display:none}.say .write .warn{margin:0 0 6px}.say .write .tray{margin-bottom:6px}.say .side .clip{font-size:13px;border-color:var(--line);color:var(--text)}
 .tray.sent{margin:8px 0 0}a.chip{color:inherit;text-decoration:none}.log article .chip img{width:64px;height:64px}.chip .ext{font:600 10px var(--mono);color:var(--copper);border:1px solid var(--line);padding:2px 4px}
+
+#p-body .files,.files{display:flex;flex-direction:column;gap:8px;margin-top:8px}.files .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.files strong{overflow-wrap:anywhere}.ptabs button.live{color:var(--green)}

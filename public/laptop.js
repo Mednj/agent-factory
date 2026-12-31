@@ -6,7 +6,7 @@ import { markdown, copyButton, plain } from './md.js';
 import { compose, MODES } from './compose.js';
 import { say, hush, speaking, canSpeak } from './voice.js';
 import { nameOf } from './names.js';
-import { helpers } from './goals.js';
+import { helpers, fileButtons } from './goals.js';
 import { leaving } from './office.js';
 import { sure, diffView } from './panels.js';
 import { placeColor } from './ship.js';
@@ -43,7 +43,12 @@ function controls() { // what you can do with this agent right now
   if (!$('l-hint').classList.contains('bad') && $('l-hint').textContent !== mode.title) hint(can && !d.fromHere && rest(d) ? 'If this session is still open in a terminal, close it there first. Otherwise the two can overwrite each other.' : '');
 }
 onArmed(controls);
-async function submit(text, m) { const want = id; $('l-send').disabled = true; let r = null; try { const o = await box.get(); if (!text.trim() && !o.files.length) { $('l-send').disabled = false; return; } r = await send('message', { id: want, text, mode: m, ...o }); } catch (e) { hint(e.message, true); } controls(); if (r && want === id) { if (box.spoken) { aloud = true; askedAt = Date.now() - 1500; } $('l-text').value = ''; box.reset(); feed.scrollTop = feed.scrollHeight; } }
+async function submit(text, m, own = true) { // the box is empty as soon as you send; your words come back only if sending failed
+  const want = id, ta = $('l-text'), words = ta.value, spoken = box.spoken; let r = null, back = () => { }; if (own && !text.trim() && !box.has()) return; $('l-send').disabled = true; if (own) ta.value = '';
+  try { const o = await box.get(); if (own) back = box.hold(); else o.files = []; r = await send('message', { id: want, text, mode: m, ...o }); } catch (e) { hint(e.message, true); }
+  if (!r && own) { if (want === id) { if (!ta.value) ta.value = words; back(); } else { draft(want, words); toast('Your message wasn’t sent. It is still in the box of that agent.'); } }
+  controls(); if (r && want === id) { if (spoken) { aloud = true; askedAt = Date.now() - 1500; } feed.scrollTop = feed.scrollHeight; }
+}
 $('l-form').onsubmit = e => { e.preventDefault(); submit($('l-text').value, mode.value); };
 $('l-text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('l-form').requestSubmit(); } };
 $('l-stop').onclick = () => send('stop', { id });
@@ -91,7 +96,7 @@ function group(l) { // several steps, folded into one line
 const TAIL = /\n\nWhen you finish, answer with a short summary in plain words[\s\S]*$/, FILES = /\n\nAttached files \(read them first\):\n((?:- .+(?:\n|$))+)\s*$/;
 function words(e, last) {
   const r = el('article', e.kind + (last ? ' last' : '')), top = el('header', '', e.kind === 'prompt' ? 'You' : e.kind === 'note' ? 'Note' : nameOf(data)); top.append(clock(e.ts)); r.append(top);
-  if (e.kind === 'say') { r.append(markdown(e.text)); if (last || e.text.length > 400) top.append(copyButton(() => e.text)); if (last && canSpeak) { const b = el('button', 'copy', 'Read aloud'); b.type = 'button'; b.onclick = () => { if (speaking()) { hush(); b.textContent = 'Read aloud'; } else { b.textContent = 'Stop reading'; say(e.text, () => b.textContent = 'Read aloud'); } }; top.append(b); } return r; }
+  if (e.kind === 'say') { r.append(markdown(e.text.replace(/^[\s>*-]*`?\**RESULT\**:\**\s*/gm, 'Your file: '))); if (last || e.text.length > 400) top.append(copyButton(() => e.text)); if (last && canSpeak) { const b = el('button', 'copy', 'Read aloud'); b.type = 'button'; b.onclick = () => { if (speaking()) { hush(); b.textContent = 'Read aloud'; } else { b.textContent = 'Stop reading'; say(e.text, () => b.textContent = 'Read aloud'); } }; top.append(b); } return r; }
   const m = FILES.exec(e.text), t = el('p', '', (m ? e.text.slice(0, m.index) : e.text).replace(TAIL, '')); r.append(t); if (m) { const c = el('div', 'tray'); for (const f of m[1].trim().split('\n')) c.append(el('span', 'chip', f.slice(2).split(/[\\/]/).pop())); r.append(c); } if (e.text.length > 1500) { t.className = 'long'; const b = el('button', 'copy', 'Show all'); b.type = 'button'; b.onclick = () => { t.classList.toggle('long'); b.textContent = t.className ? 'Show all' : 'Show less'; }; r.append(b); } return r;
 }
 function blocks(ev, over) {
@@ -114,12 +119,13 @@ function draw(d) {
   side(d);
 }
 let placeSig = ''; function where(p, floor) { // under the title: is this work really in production? From git, not from what the agent says
-  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : ['next', 'out'].includes(p.code) ? 'manager' : 'manager:code', b = el('button', p.ask ? 'yes' : '', ['next', 'out'].includes(p.code) ? 'See the finished changes' : !p.ask ? 'See the manager' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
+  const x = $('l-place'), g = JSON.stringify([id, p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); if (p.code === 'doc') { x.className = 'live'; return x.replaceChildren(el('p', '', 'Done. Saved in ' + p.files[0].folder), fileButtons(id, p.files)); } x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : ['next', 'out'].includes(p.code) ? 'manager' : 'manager:code', b = el('button', p.ask ? 'yes' : '', ['next', 'out'].includes(p.code) ? 'See the finished changes' : !p.ask ? 'See the manager' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
 }
 let sideSig = ''; const seenHelp = {};
 function side(d) {
   const sig = id + canOrder() + JSON.stringify([d.taskList, d.files, d.tools, d.tokens, d.model, d.branch, d.status, d.review, d.used, d.access, d.accessBy, d.helpers, steps]); if (sig === sideSig && $('l-side').firstChild) return; sideSig = sig; const side = [], acts = el('div', 'acts'), B = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; };
-  if (d.used?.mode === 'plan' && rest(d) && canOrder()) B('Build this plan', () => { mode.value = 'acceptEdits'; submit('The plan is good. Build it now, test your work, and finish with a short summary.', 'acceptEdits'); }, 'yes');
+  if (d.boss) B('← Back to the manager chat', () => goTo(d.floor, null, 'manager'));
+  if (d.used?.mode === 'plan' && rest(d) && canOrder()) B('Build this plan', () => { mode.value = 'acceptEdits'; submit('The plan is good. Build it now, test your work, and finish with a short summary.', 'acceptEdits', false); }, 'yes');
   if (d.review) B(`See the changes (${d.review.files})`, () => goTo(d.floor, null, 'review:' + d.review.id), d.review.status === 'open' ? 'yes' : '');
   if (canOrder() && !d.sub && !d.chat) {
     if (!d.access) { acts.append(sure('Give full access', 'It will never ask you again.', async () => { if (await send('access', { scope: 'agent', key: id, on: true })) toast(`${nameOf(d)} has full access now.`); }, 'danger')); acts.append(el('p', 'small dim', 'It stops asking and does everything it wants on this computer, also deleting files or using the internet.')); }
