@@ -27,6 +27,8 @@ test('a job’s changes are reviewed, and their pictures survive git gc', async 
   await review.act(r.id, 'redo'); assert.strictEqual(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'two\n');
 });
 
+test('a job that changed nothing leaves nothing behind', async () => { const d = repo('same'); await review.begin('f', 'agent-0', 'Look around', d); assert.equal(refs(d).length, 1); assert.strictEqual(await review.end('agent-0'), null); assert.deepStrictEqual(refs(d), []); });
+
 test('commit refuses files that changed after the review, and commits exactly what was reviewed', async () => {
   const d = repo('commit');
   await review.begin('f', 'agent-2', 'Change a', d); fs.writeFileSync(path.join(d, 'a.txt'), 'reviewed\n'); const r = await review.end('agent-2');
@@ -72,4 +74,16 @@ test('a workspace keeps its base tree with a ref, and drops it when thrown away'
   assert.strictEqual(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'from the workspace\n');
   const base = refs(d, 'refs/agent-factory/workspaces/'); assert.strictEqual(base.length, 1); assert.strictEqual(base[0].split(' ')[1], workspace.of('agent-6-abc').base);
   await workspace.close('agent-6-abc'); assert.strictEqual(refs(d, 'refs/agent-factory/workspaces/').length, 0);
+});
+
+test('agents in one folder: a job that takes out lines another job added is flagged, a job that adds to them is not', async () => {
+  const d = repo('undid'), w = (s) => fs.writeFileSync(path.join(d, 'a.txt'), s);
+  await review.begin('f', 'agent-A', 'Add login check', d); w('one\nif (!user.loggedIn) return deny();\n'); const a = await review.end('agent-A');
+  assert.deepStrictEqual(a.undid, []);
+  await review.begin('f', 'agent-B', 'Add logging', d); w('one\nif (!user.loggedIn) return deny();\nlog("request");\n'); const b = await review.end('agent-B');
+  assert.deepStrictEqual(b.undid, [], 'adding next to the other job’s lines is fine');
+  await review.begin('f', 'agent-C', 'Simplify handler', d); w('one\nlog("request");\n'); const c = await review.end('agent-C');
+  assert.strictEqual(c.undid.length, 1); assert.strictEqual(c.undid[0].title, 'Add login check'); assert.deepStrictEqual(c.undid[0].files, ['a.txt']);
+  assert.deepStrictEqual(review.of('f').find(r => r.id === c.id).undid[0].agent, 'agent-A', 'the review desk shows it');
+  const recent = review.recent('f', 'agent-D', Date.now() - 864e5).map(r => r.title); assert.ok(recent.includes('Add login check') && recent.includes('Simplify handler'), 'a new job hears what finished lately');
 });

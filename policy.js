@@ -63,7 +63,7 @@ function head(seg) {
 }
 const ANY = (w, ...l) => l.includes(w);
 function stepOf(seg) { // one simple command: install, push, deploy, test, neutral, or null (something else)
-  const w = head(seg); if (!w) return 'neutral'; const [p, a = '', b = ''] = w, rest = w.slice(1).join(' ');
+  const w = head(seg.replace(/^[\s({]+|[\s)}]+$/g, '')); if (!w) return 'neutral'; const [p, a = '', b = ''] = w, rest = w.slice(1).join(' ');
   if (ANY(p, 'cd', 'pushd', 'popd', 'set', 'pwd', 'true') || (p === 'set-location')) return 'neutral';
   // deploy and publish
   const script = /^(deploy|release|publish)(:|$)/;
@@ -101,7 +101,7 @@ function stepOf(seg) { // one simple command: install, push, deploy, test, neutr
 }
 const ORDER = ['secrets', 'deploy', 'push', 'install', 'outside']; // the strictest step of a command decides
 function command(cmd, base = '') {
-  const c = String(cmd || ''), segs = c.split(/&&|\|\||;|\r?\n|\|/);
+  const c = String(cmd || ''), segs = c.split(/&&|\|\||;|\r?\n|\||(?<![<>&])&(?![>&])/); // a single & starts another command too, but 2>&1 and &> belong to theirs
   if (segs.some(s => SECRET_CMD.some(r => r.test(s))) || words(c).some(w => /[\\/.]/.test(w) && !/^\w+:\/\//.test(w) && secretPath(w.replace(/^[<>|&(]+|[;,)]+$/g, '').replace(/^~(?=[\\/])/, os.homedir()), base))) return 'secrets';
   const steps = segs.map(stepOf), worst = ORDER.find(k => steps.includes(k)); if (worst) return worst;
   // tests run without asking only when that's all the line does: no other command, no $( ), no writing into files
@@ -115,8 +115,8 @@ exports.kind = (tool, input, { roots = [], cwd = '' } = {}) => {
   if (SHELL.has(tool)) return command(i.command, base) || '';
   const p = i.file_path || i.notebook_path || i.path || '', full = p ? path.resolve(base, p) : base, mine = where.some(r => inside(full, r));
   if (FILE_READ.has(tool)) { const glob = tool === 'Glob' ? i.pattern : tool === 'Grep' ? i.glob : ''; if ((p && secretPath(full, base)) || (typeof glob === 'string' && secretPath(glob))) return 'secrets'; return mine ? 'read' : ''; }
-  // Claude Code's own settings count as outside: a hook or an allow rule written there would get around these rules.
-  if (FILE_EDIT.has(tool)) { if (!p) return ''; if (secretPath(full, base)) return 'secrets'; return mine && !/(^|[\\/])\.claude[\\/](settings(\.local)?\.json$|hooks[\\/])/i.test(full) ? 'edit' : 'outside'; }
+  // Claude Code's own settings and helper descriptions count as outside: a hook or an allow rule written there would get around these rules.
+  if (FILE_EDIT.has(tool)) { if (!p) return ''; if (secretPath(full, base)) return 'secrets'; return mine && !/(^|[\\/])\.claude[\\/](settings(\.local)?\.json$|hooks[\\/]|agents[\\/])/i.test(full) ? 'edit' : 'outside'; }
   return '';
 };
 // The answer for one step: allow, ask, deny or '' (no rule: Claude Code and your permission mode decide, as before).

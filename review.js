@@ -53,8 +53,25 @@ function put(v) {
   if (l.length > 200) for (const old of l.splice(200)) if (old.top && !old.demo) drop(old.top, `reviews/${old.id}/`).catch(() => { }); save(); return v;
 }
 async function close(r, after, extra = {}) {
-  if (after === r.before) return null; const v = put({ ...r, after, files: await changed(r.top, r.before, after), status: 'open', done: Date.now(), ...extra }); await pin(v, 'after'); return v;
+  if (after === r.before) { if (!open.has(r.agent)) await drop(r.top, `reviews/${r.id}/`).catch(() => { }); return null; } const v = { ...r, after, files: await changed(r.top, r.before, after), status: 'open', done: Date.now(), ...extra };
+  v.undid = await undid(v).catch(() => []); put(v); await pin(v, 'after'); return v;
 }
+async function lines(top, a, b, f, sign) { // the lines a change added (+) or removed (-) in one file
+  const t = (await git(top, ['diff-tree', '-p', '-r', '-U0', '--no-renames', '--no-ext-diff', '--no-textconv', a, b, '--', f], { max: 3e6 })).toString('utf8');
+  return new Set(t.split('\n').filter(l => l[0] === sign && !l.startsWith(sign.repeat(3))).map(l => l.slice(1).trim()).filter(l => l.length > 3));
+}
+// When agents share the folder, one job can take out what another job of the last day put in: lines this job removed
+// that the other one had added. The review desk warns you before you keep or commit it.
+async function undid(v) {
+  const out = [], mine = new Set(v.files.filter(f => f.s !== 'A').map(f => f.f));
+  for (const o of list()) {
+    if (out.length >= 3) break; if (o.top !== v.top || o.agent === v.agent || o.id === v.id || o.demo || !o.after || o.status === 'undone' || o.done > v.done || v.done - o.done > 864e5) continue;
+    const hit = []; for (const f of o.files.map(f => f.f).filter(f => mine.has(f)).slice(0, 20)) try { const added = await lines(v.top, o.before, o.after, f, '+'); if (added.size && [...await lines(v.top, v.before, v.after, f, '-')].some(l => added.has(l))) hit.push(f); } catch { }
+    if (hit.length) out.push({ agent: o.agent, title: o.title, files: hit });
+  } return out;
+}
+// What other jobs on this floor finished lately, for a new job that shares the folder with them.
+exports.recent = (floor, agent, since) => list().filter(r => r.floor === floor && r.agent !== agent && !r.space && !['undone', 'failed'].includes(r.status) && !r.demo && r.done >= since).slice(0, 6).map(r => ({ title: r.title, files: r.files.map(f => f.f).slice(0, 6) }));
 exports.end = async (agent, keepOpen) => {
   const r = open.get(agent); if (!r) return null; if (!keepOpen) open.delete(agent);
   try { return await close(r, await picture(r.top)); }
@@ -80,7 +97,7 @@ async function changed(top, a, b) {
   for (let i = 0; i + 1 < names.length; i += 2) { const f = names[i + 1], [add, del] = nums.get(f) || [0, 0]; out.push({ f, s: names[i][0], add, del }); } return out;
 }
 const pick = id => { const r = list().find(r => r.id === id); if (!r) throw new Error('This review no longer exists.'); return r; };
-const brief = r => ({ id: r.id, agent: r.agent, title: r.title, status: r.status, at: r.done, shared: !!r.shared, space: r.space || '', files: r.files.length, add: r.files.reduce((n, f) => n + f.add, 0), del: r.files.reduce((n, f) => n + f.del, 0), committed: r.committed || '', error: r.error || '', interrupted: !!r.interrupted });
+const brief = r => ({ id: r.id, agent: r.agent, title: r.title, status: r.status, at: r.done, shared: !!r.shared, space: r.space || '', undid: r.undid || [], files: r.files.length, add: r.files.reduce((n, f) => n + f.add, 0), del: r.files.reduce((n, f) => n + f.del, 0), committed: r.committed || '', error: r.error || '', interrupted: !!r.interrupted });
 Object.assign(exports, { keep, drop, REF });
 exports.of = floor => list().filter(r => r.floor === floor).slice(0, 12).map(brief);
 exports.forAgent = agent => { const r = list().find(r => r.agent === agent); return r ? brief(r) : null; };

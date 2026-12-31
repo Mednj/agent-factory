@@ -15,4 +15,25 @@ test('only proposals that fit the facts become buttons', () => {
   const r = talk.parse('It waits.\n\n>> merge G2\n>> merge G3\n>> merge G9\n>> merge A1\n>> push G2\n>> delete G2\n>> commit G1: Add a\n- >> tell A1: Run the tests', refs);
   assert.deepStrictEqual(r.do.map(o => o.what + (o.id || o.agent)), ['mergeb1', 'pushb1', 'commitd1', 'tells']); assert.strictEqual(r.do[2].message, 'Add a'); assert.strictEqual(r.text, 'It waits.\n\n>> delete G2');
 });
+test('work the owner asks for becomes a goal, and the manager speaks of it as their own', () => {
+  const r = talk.parse('I can do that.\n>> goal: Let customers leave reviews', {}); assert.deepStrictEqual(r.do, [{ what: 'goal', label: 'Yes, do this', text: 'Let customers leave reviews' }]);
+  const d = floor({ agents: [agent('g', { status: 'working', me: true })], goals: [{ text: 'Add reviews', state: 'doing', why: '', said: '' }], next: { on: true, state: 'empty', text: '', pieces: [], deploys: [], had: [] }, code: null }); assert.match(talk.facts(d).text, /YOU YOURSELF[\s\S]*GOALS THE OWNER GAVE YOU\n- Add reviews: you are on it/); assert.match(talk.now(d)[0].text, /^I am working on “Add g”/);
+});
 test('the names are the ones at the desks', async () => { const fs = require('fs'), path = require('path'), art = fs.readFileSync(path.join(__dirname, '../../public/art.js'), 'utf8'), hash = new Function(/export const hash = (s => \{.*?\});\s*$/m.exec(art)[1].replace(/^/, 'return ')) (); const N = /'([A-Z][^']+)'\.split/.exec(fs.readFileSync(path.join(__dirname, '../../public/names.js'), 'utf8'))[1].split(' '); for (const id of ['a', '11111111-1111', 'zz']) assert.strictEqual(talk.nameOf(id), N[hash('n' + id) % N.length]); });
+
+test('what you ask for starts at once, what the manager comes up with waits for your yes', async () => {
+  const os = require('os'), fs = require('fs'), path = require('path'), runner = require('../../runner'), T = fs.mkdtempSync(path.join(os.tmpdir(), 'af-talk-')), was = runner.quick, given = []; talk.init(T);
+  const d = floor({ next: { on: true, state: 'empty', text: '', pieces: [], deploys: [], had: [] }, code: null }), say = async (result, give) => { runner.quick = async () => ({ out: JSON.stringify({ result }), err: '' }); await talk.ask('k', T, 'Make the header blue', async () => d, () => { }, () => { }, give); return talk.log('k').at(-1); };
+  try {
+    let m = await say('I start on it now.\n>> start: Make the header blue on every page', async (goal, words) => given.push([goal, words])); assert.deepStrictEqual(given, [['Make the header blue on every page', 'Make the header blue']]); assert.deepStrictEqual(m.do, []); assert.equal(m.text, 'I start on it now.');
+    m = await say('An idea:\n>> goal: Add a footer', async () => assert.fail('it waits for you')); assert.equal(m.do[0].what, 'goal');
+    m = await say('>> start: Make it blue', async () => { throw new Error('Claude Code isn’t there.'); }); assert.match(m.text, /couldn’t start: Claude Code isn’t there/); assert.equal(m.do[0].what, 'goal', 'a button to try again');
+    assert.match(talk.facts(d).text, /READY, NOT LIVE YET/);
+  } finally { runner.quick = was; talk.init(''); fs.rmSync(T, { recursive: true, force: true }); }
+});
+test('a finished goal says if it is done, if it is live, and what is left for you', async () => {
+  const { outcome } = await import(require('url').pathToFileURL(require('path').join(__dirname, '../../public/outcome.js')).href), g = where => ({ state: 'ready', agent: 'a', text: 'x', where }), v = (state, o) => ({ state, tests: true, text: 'Why.', pieces: [{ state: 'in', agent: 'a' }], ...o }), mine = g({ piece: 'in' });
+  let o = outcome(mine, v('ready')); assert.equal(o.title, 'The change is made and tested. It is not live yet.'); assert.match(o.todo, /press Deploy to production/); assert.equal(o.deploy, true); assert.match(outcome(mine, v('ready', { pieces: [{ state: 'in', agent: 'a' }, { state: 'in', agent: 'b' }] })).todo, /Another finished change goes live with it/);
+  o = outcome(mine, v('testing')); assert.match(o.todo, /^nothing now/); assert.equal(o.deploy, false); assert.match(outcome(mine, v('untested')).title, /not proven to work/); assert.match(outcome(g({ deploy: 'live', text: '' }), v('empty')).title, /it is live/); assert.match(outcome(g({ piece: 'out', text: 'Clash.' }), v('empty')).title, /left out and not live/);
+  assert.match(outcome({ ...g(null), state: 'answered' }, null).title, /Nothing in the project had to change/); for (const s of ['ready', 'testing', 'fixing', 'untested', 'trouble', 'sending']) assert.ok(outcome(mine, v(s)).todo, s);
+});

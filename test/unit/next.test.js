@@ -14,18 +14,18 @@ const done = async (...x) => { const [id, add] = await job(...x); await add(); r
 next.init(path.join(T, 'home'), { notice: t => notices.push(t), name: () => 'Shop', rule: r => rules[r], sandboxed: () => false, changed() { }, sync() { }, active: () => false, space: x => workspace.of(x), saved: w => workspace.saved(w), landed: (f, l) => landed.push(...l),
   launch: async o => { jobs.push(o); const [id, add] = await job(o.title, d => agentDoes(d, o), o.id, o); o.begun(id); setImmediate(() => add().then(() => { o.finished = true; })); return id; } });
 const settle = async () => { for (let i = 0; i < 40; i++) { await next.advance(F, a, true); await new Promise(r => setTimeout(r, 30)); const s = next.view(F).state; if (!['testing', 'fixing', 'building'].includes(s)) return next.view(F); } return next.view(F); };
-test.after(() => fs.rmSync(T, { recursive: true, force: true, maxRetries: 5 }));
+test.after(async () => { for (let i = 0; ; i++) try { fs.rmSync(T, { recursive: true, force: true, maxRetries: 5 }); return; } catch (e) { if (i > 40) throw e; await new Promise(r => setTimeout(r, 250)); } });
 sh(T, 'init', '-q', '--bare', '-b', 'main', hub); sh(T, 'clone', '-q', hub, a); for (const [k, v] of [['user.name', 'T'], ['user.email', 't@t'], ['core.autocrlf', 'false']]) sh(a, 'config', k, v); sh(a, 'checkout', '-q', '-B', 'main');
 put(a, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node check.js' } })); put(a, 'check.js', "const fs=require('fs');const t=fs.readFileSync('app.txt','utf8');if(/<<<<|bug/.test(t)||fs.existsSync('bad.txt'))throw new Error('the app is broken')\n"); put(a, 'app.txt', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n'); put(a, 'old.txt', 'old'); commit(a, 'First'); sh(a, 'push', '-q', 'origin', 'main');
 
 test('two agents at the same time: both pieces land in one tested version, and nothing else moves', async () => {
   put(a, 'mine.txt', 'my own unfinished file'); const x = await job('Add search', d => { put(d, 'search.txt', 's'); put(d, 'app.txt', read(d, 'app.txt').replace('one', 'ONE')); }), y = await job('Faster page', d => { put(d, 'app.txt', read(d, 'app.txt').replace('seven', 'SEVEN')); fs.rmSync(path.join(d, 'old.txt')); });
   await x[1](); await settle(); await y[1](); assert.notEqual(next.view(F).state, 'ready', 'new work is never shown as tested before it is'); const v = await settle(); assert.equal(v.state, 'ready', JSON.stringify(v)); assert.equal(v.tests, true); assert.deepEqual(v.pieces.map(p => p.title), ['Add search', 'Faster page']); assert.equal(sh(a, 'status', '--porcelain'), '?? mine.txt'); assert.equal(sh(hub, 'rev-list', '--count', 'main'), '1'); assert.ok(!fs.existsSync(path.join(x[2].path, 'mine.txt')), 'your unfinished files stay out');
-  assert.match(notices.at(-1), /passed its tests/);
+  assert.match(notices.at(-1), /passed their tests/);
 });
 test('an agent that goes on gets the others’ work first', async () => { const w = workspace.of('agent-1'); await next.refresh(F, a, w); assert.match(read(w.path, 'app.txt'), /ONE[\s\S]*SEVEN/); });
 test('deploy sends exactly what was shown, and your folder follows', async () => {
-  const v = next.view(F); await assert.rejects(next.deploy(F, a, { tree: 'x' }), /changed since/); await next.deploy(F, a, { tree: v.tree }); assert.equal(sh(hub, 'show', 'main:app.txt').split('\n')[0], 'ONE'); assert.equal(read(a, 'app.txt'), 'ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n'); assert.ok(!fs.existsSync(path.join(a, 'old.txt'))); assert.equal(read(a, 'mine.txt'), 'my own unfinished file'); assert.equal(sh(a, 'status', '--porcelain'), '?? mine.txt');
+  const v = next.view(F); await assert.rejects(next.deploy(F, a, { tree: 'x' }), /finished since you looked/); await next.deploy(F, a, { tree: v.tree }); assert.equal(sh(hub, 'show', 'main:app.txt').split('\n')[0], 'ONE'); assert.equal(read(a, 'app.txt'), 'ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n'); assert.ok(!fs.existsSync(path.join(a, 'old.txt'))); assert.equal(read(a, 'mine.txt'), 'my own unfinished file'); assert.equal(sh(a, 'status', '--porcelain'), '?? mine.txt');
   assert.deepEqual(landed, ['agent-1', 'agent-2']); assert.equal(next.view(F).pieces.length, 0); assert.equal(sh(hub, 'log', '--format=%s', 'main').split('\n')[0], 'Faster page');
 });
 test('going back gives production the files it had before', async () => { const d = next.view(F).deploys[0]; assert.ok(d.can); await next.undo(F, a, d.id); assert.equal(sh(hub, 'rev-parse', 'main^{tree}'), sh(hub, 'rev-parse', 'main~3^{tree}')); assert.equal(read(a, 'old.txt'), 'old'); assert.equal(next.view(F).deploys[0].can, false); });
@@ -52,3 +52,9 @@ test('tests that already failed before are not blamed on the new work, and it sa
 });
 test('a project without tests is never called safe', async () => { rules.test = 'ask'; await done('More', d => put(d, 'more.txt', 'x')); const v = await settle(); assert.equal(v.state, 'untested'); assert.match(v.text, /couldn’t test/); });
 test('it finds how to test a project', () => { const d = path.join(T, 'p'); put(d, 'package.json', '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}'); assert.deepEqual(next.checks(d), []); put(d, 'web/package.json', '{"scripts":{"test":"vitest","build":"vite build"}}'); put(d, 'api/pom.xml', ''); assert.deepEqual(next.checks(d).map(c => c.in + ': ' + c.cmd), ['api: mvn -q -B test', 'web: npm test', 'web: npm run build']); });
+
+test('a program that the tests leave running doesn’t keep the check waiting', async () => {
+  const f = path.join(T, 'leave.js'); fs.writeFileSync(f, "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }); c.unref(); console.log('tests passed, left ' + c.pid); process.exit(0);");
+  const t = Date.now(), r = await next._test.sh(`"${process.execPath}" "${f}"`, T); assert.equal(r.good, true); assert.match(r.out, /tests passed/); assert.ok(Date.now() - t < 12e3);
+  process.kill(+/left (\d+)/.exec(r.out)[1]); // it would keep this test's folder open on Windows
+});

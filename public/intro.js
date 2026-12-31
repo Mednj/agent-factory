@@ -3,6 +3,7 @@ import { goTo, project, floorNo } from './game.js';
 import { ago } from './panels.js';
 import { nameOf } from './names.js';
 import { placeTag } from './ship.js';
+import { lastActive } from './when.js';
 
 const box = document.getElementById('intro');
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x != null && x !== '')); return e; };
@@ -22,8 +23,8 @@ async function load(k) {
 const count = (l, ...s) => l.filter(a => s.includes(a.status)).length;
 function draw() {
   const p = project(key); if (!p) { box.hidden = true; return; } const label = 'Floor ' + floorNo(key);
-  const d = data, f = d?.facts, b = d?.brief, done = d?.done, about = b?.about || f?.about || '', agents = p.agents || [], need = count(agents, 'waiting'), busy = count(agents, 'working', 'thinking'), todo = d?.board?.tasks?.filter(t => t.status === 'todo').length || 0, commit = f?.commits?.[0];
-  const s = JSON.stringify([key, open, label, p.name, p.level?.n, d && [about, f?.stack, done, todo, commit, b?.status], need, busy, agents.length]); if (s === sig) return; sig = s;
+  const d = data, f = d?.facts, b = d?.brief, done = d?.done, about = b?.about || f?.about || '', agents = p.agents || [], need = count(agents, 'waiting'), busy = count(agents, 'working', 'thinking'), todo = d?.board?.tasks?.filter(t => t.status === 'todo').length || 0, commit = f?.commits?.[0], active = lastActive(p.last, done?.at, commit?.at);
+  const s = JSON.stringify([key, open, label, p.name, p.level?.n, d && [about, f?.stack, done, todo, commit, b?.status], need, busy, agents.length, active]); if (s === sig) return; sig = s;
   box.classList.toggle('open', open); box.hidden = false;
   if (!open) { // folded: one line that still names the project and its latest result
     box.replaceChildren(button(el('span', '', el('strong', '', p.name), done ? el('span', 'dim', ' · last worked on: ' + done.title) : null, ' ▸'), () => { open = true; sig = ''; draw(); }, 'fold'));
@@ -35,7 +36,7 @@ function draw() {
       : commit ? el('div', 'last', el('h3', '', 'Last change ', el('small', '', ago(commit.at))), el('strong', '', commit.text))
         : el('p', 'dim', 'Nothing has been finished on this floor yet.');
   box.replaceChildren(...[
-    el('div', 'top', el('span', 'kicker', [label, p.level?.n > 1 ? 'Level ' + p.level.n : '', f?.branch ? 'branch ' + f.branch : ''].filter(Boolean).join(' · ')), button('✕', closeIntro, 'x')),
+    el('div', 'top', el('span', 'kicker', [label, p.level?.n > 1 ? 'Level ' + p.level.n : '', f?.branch ? 'branch ' + f.branch : '', active].filter(Boolean).join(' · ')), button('✕', closeIntro, 'x')),
     el('h2', '', p.name),
     d ? el('p', 'about', about || (f ? 'No README yet. Ask the manager for a briefing to learn what this project is.' : 'Known only from a Claude chat.')) : null,
     f?.stack?.length ? el('p', 'dim stack', f.stack.join(' · ')) : null,

@@ -6,6 +6,7 @@ import { markdown, copyButton, plain } from './md.js';
 import { compose, MODES } from './compose.js';
 import { say, hush, speaking, canSpeak } from './voice.js';
 import { nameOf } from './names.js';
+import { helpers } from './goals.js';
 import { leaving } from './office.js';
 import { sure, diffView } from './panels.js';
 import { placeColor } from './ship.js';
@@ -113,11 +114,11 @@ function draw(d) {
   side(d);
 }
 let placeSig = ''; function where(p, floor) { // under the title: is this work really in production? From git, not from what the agent says
-  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : ['next', 'out'].includes(p.code) ? 'manager' : 'manager:code', b = el('button', p.ask ? 'yes' : '', ['next', 'out'].includes(p.code) ? 'See the next version' : !p.ask ? 'See the manager' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
+  const x = $('l-place'), g = JSON.stringify([p, floor, canOrder()]); x.hidden = !p || p.code === 'none'; if (g === placeSig) return; placeSig = g; if (!p) return x.replaceChildren(); x.className = p.ask ? 'ask' : p.code; const go = p.code === 'space' ? 'review' : ['next', 'out'].includes(p.code) ? 'manager' : 'manager:code', b = el('button', p.ask ? 'yes' : '', ['next', 'out'].includes(p.code) ? 'See the finished changes' : !p.ask ? 'See the manager' : { dirty: 'Commit it', space: 'Bring it in', local: 'Push or merge it', pushed: 'Merge it' }[p.code] || 'Look at it'); b.type = 'button'; b.onclick = () => goTo(floor, null, go); x.replaceChildren(el('p', '', (p.ask ? 'This work is not in production. ' : '') + p.text), b);
 }
-let sideSig = '';
+let sideSig = ''; const seenHelp = {};
 function side(d) {
-  const sig = id + canOrder() + JSON.stringify([d.taskList, d.files, d.tools, d.tokens, d.model, d.branch, d.status, d.review, d.used, d.access, d.accessBy, steps]); if (sig === sideSig && $('l-side').firstChild) return; sideSig = sig; const side = [], acts = el('div', 'acts'), B = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; };
+  const sig = id + canOrder() + JSON.stringify([d.taskList, d.files, d.tools, d.tokens, d.model, d.branch, d.status, d.review, d.used, d.access, d.accessBy, d.helpers, steps]); if (sig === sideSig && $('l-side').firstChild) return; sideSig = sig; const side = [], acts = el('div', 'acts'), B = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; };
   if (d.used?.mode === 'plan' && rest(d) && canOrder()) B('Build this plan', () => { mode.value = 'acceptEdits'; submit('The plan is good. Build it now, test your work, and finish with a short summary.', 'acceptEdits'); }, 'yes');
   if (d.review) B(`See the changes (${d.review.files})`, () => goTo(d.floor, null, 'review:' + d.review.id), d.review.status === 'open' ? 'yes' : '');
   if (canOrder() && !d.sub && !d.chat) {
@@ -125,9 +126,10 @@ function side(d) {
     else if (d.accessBy === 'agent') { B('Take full access back', () => send('access', { scope: 'agent', key: id, on: false }), 'live'); acts.append(el('p', 'small dim', 'This agent never asks. You can see what it did under “Red button” in the CEO office.')); } else { B('Full access is on', () => d.accessBy === 'all' ? goTo('#ceo', null, 'access') : goTo(d.floor, null, 'manager'), 'live'); acts.append(el('p', 'small dim', d.accessBy === 'all' ? 'Everyone has it, from the red button.' : 'This whole floor has it, from the manager.')); }
   }
   B(steps ? 'Fold the steps' : 'Show every step', () => { steps = !steps; for (const s of feed.querySelectorAll('.steps')) s.open = steps; sideSig = ''; side_(); });
-  if (canOrder() && !d.sub && rest(d)) acts.append(sure('Fire this agent', `Fire ${nameOf(d)}?`, async () => { const me = id, r = await send('fire', { id }); if (r) { leaving.add(me); leaveLaptop(); toast(`${nameOf(me)} packed a box and left. You can rehire them from the CEO office.`); } }));
+  if (canOrder() && !d.sub && rest(d)) acts.append(d.boss ? '' : sure('Fire this agent', `Fire ${nameOf(d)}?`, async () => { const me = id, r = await send('fire', { id }); if (r) { leaving.add(me); leaveLaptop(); toast(`${nameOf(me)} packed a box and left. You can rehire them from the CEO office.`); } }));
   side.push(acts);
   if (d.taskList.length) { side.push(el('h3', '', `Tasks, ${d.tasks[0]} of ${d.tasks[1]} done`)); const u = el('ul'); for (const t of d.taskList) u.append(el('li', t.status, ({ completed: '✓ ', in_progress: '▸ ' }[t.status] || '· ') + t.text)); side.push(u); }
+  if (d.helpers?.length) { side.push(el('h3', '', `Helpers (${d.helpers.length})`), helpers(d.helpers, seenHelp, 'side' + id)); }
   if (d.files.length) { side.push(el('h3', '', 'Files changed')); const u = el('ul'); for (const [f, n] of d.files) u.append(el('li', '', '· ' + f + (n > 1 ? ` (${n} edits)` : ''))); side.push(u); }
   side.push(el('h3', '', 'About')); const dl = el('dl');
   for (const [k, v] of [['From', d.chat ? 'Claude chat' : 'Claude Code'], ['Started', new Date(d.started).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })], [d.chat ? 'Check-ins' : 'Steps', d.tools], ['Tokens written', d.chat ? '' : d.tokens.toLocaleString('en')], ['Model', d.model.replace(/^claude-/, '')], ['Effort', d.used?.effort], ['Branch', d.branch], ['Helper type', d.role]]) if (v || v === 0) { const x = el('div'); x.append(el('dt', '', k), el('dd', '', v)); dl.append(x); }

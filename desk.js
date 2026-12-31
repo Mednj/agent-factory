@@ -56,3 +56,7 @@ exports.folder = (p, name) => {
   if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw new Error('This folder doesn’t exist.'); if (p === path.dirname(p)) throw new Error('Choose a folder, not a whole drive.'); const l = store.get('folders', []); if (!l.some(f => f.path === p)) l.push({ path: p, at: Date.now() }); store.save('folders'); return p;
 };
 exports.folders = () => store.get('folders', []);
+// Tests and tools run Claude in throwaway folders under the computer's temporary folder. Those are no projects, so they get
+// no floor, unless you added the folder yourself. A factory that lives in the temporary folder is a test itself: it sees all.
+const real = p => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } }, low = p => process.platform === 'win32' ? p.toLowerCase() : p, under = (p, d) => { const r = path.relative(low(d), low(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+let temps = null; exports.throwaway = (p, home) => { temps ||= [...new Set([path.resolve(os.tmpdir()), real(os.tmpdir())])]; return temps.some(t => under(p, t)) && !temps.some(t => under(path.resolve(home), t) || under(real(home), t)) && !exports.folders().some(f => low(path.resolve(f.path)) === low(path.resolve(p))); };

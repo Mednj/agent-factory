@@ -35,7 +35,7 @@ exports.addMany = (floor, o) => { // a whole plan at once: every task is checked
   const l = Array.isArray(o.tasks) ? o.tasks : []; if (!l.length) throw new Error('Tick at least one task.'); if (l.length > 12) throw new Error('Put at most 12 tasks on the board at once.'); if (!MODES.includes(o.mode)) throw new Error('Choose the permissions.'); room(floor, l.length);
   l.forEach((x, i) => { if (!String(x?.text || '').trim()) throw new Error(`Task ${i + 1} has no words.`); pick(x.prio, PRIOS); pick(x.kind, KINDS); if (x.after != null && x.after !== -1 && !(Number.isInteger(x.after) && x.after >= 0 && x.after < i)) throw new Error(`Task ${i + 1} can only wait for a task above it.`); });
   const made = l.map(x => make(floor, String(x.text).trim(), { mode: o.mode, prio: x.prio, kind: x.kind, done: x.done, goal: o.goal, from: o.from }));
-  made.forEach((t, i) => { if (l[i].after >= 0) t.after = made[l[i].after].id; }); B().tasks.push(...made); saveB(); exports.did('board'); return { ids: made.map(t => t.id), n: made.map(t => t.n) };
+  made.forEach((t, i) => { if (l[i].after != null && l[i].after >= 0) t.after = made[l[i].after].id; }); B().tasks.push(...made); saveB(); exports.did('board'); return { ids: made.map(t => t.id), n: made.map(t => t.n) };
 };
 exports.edit = (id, o) => { // change a task that nobody works on
   const t = task(id); if (t.status === 'doing') throw new Error('An agent is on it. Wait until it finishes.'); const was = [t.prio, t.kind, t.after, t.text, t.goal || '', t.done || ''];

@@ -1,7 +1,7 @@
 import { TH, setTheme, cv, g, V, still, STATUS, TOOL, hash, teamColor, hex, ramp, rgb, size, frames, sprite, rect, put, putPerson, text, LINE, plate, wave, hop, bubble, light, shine, GLOW } from './art.js';
 import { sky, city, windows } from './sky.js';
-import { CEO, scene, sync, step, drawFloor, drawCeo, jukebox, linkState, confetti, BUTTONS } from './office.js';
-import { nameOf } from './names.js';
+import { CEO, scene, sync, post, step, drawFloor, drawCeo, jukebox, linkState, confetti, BUTTONS } from './office.js';
+import { nameOf, setBosses } from './names.js';
 import { openFind } from './find.js';
 import { plain } from './md.js';
 import { soundOn, toggleSound, ring } from './sound.js';
@@ -15,12 +15,13 @@ const $ = id => document.getElementById(id), now = () => performance.now() / 100
 let world = null, floorKey = null, order = [], scroll = 0, sel = -1, slide = null, fade = 0, party = false, mouse = null;
 const S = { hover: null, hits: [], after: [], world: null, name: '', open: null, canHire: false, party: false };
 export const project = k => world?.projects.find(p => p.key === k);
+const staff = p => (p?.agents || []).filter(a => !a.boss); // the manager's own work is shown by the manager, not at a desk
 const all = () => [CEO, ...order], floorName = k => k === CEO ? 'CEO' : 'F' + (order.length - order.indexOf(k)), modal = () => !!document.querySelector('dialog[open]');
 
 function resize() {
   const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; V.S = Math.max(1, Math.round(Math.min(cv.width / 760, cv.height / 430))); V.W = Math.floor(cv.width / V.S); V.H = Math.floor(cv.height / V.S); V.TOP = Math.ceil(48 * d / V.S); V.F = Math.max(1, Math.min(1.5, V.S / d / 2)); scenes.clear(); clampScroll();
 }
-function sceneOf(k) { const n = k === CEO ? 0 : project(k)?.agents.length || 0; let s = scenes.get(k); const need = n > 6; if (!s || (k !== CEO && need !== s.big)) { s = scene(k, n); s.big = need; scenes.set(k, s); } return s; }
+function sceneOf(k) { const n = k === CEO ? 0 : staff(project(k)).length; let s = scenes.get(k); const need = n > 6; if (!s || (k !== CEO && need !== s.big)) { s = scene(k, n); s.big = need; scenes.set(k, s); } return s; }
 
 /* ---------- building ---------- */
 const FH = 108, ROOF = 74, GROUND = 30, BW = () => Math.min(V.W - 40, 680), BX = () => Math.round((V.W - BW()) / 2), buildingH = () => ROOF + all().length * FH + GROUND;
@@ -40,7 +41,7 @@ function drawBuilding(t) {
     const warm = th.lamp, base = y + FH - 9; if (th.glow) { rect(bx, y + 1, bw - 48, 1, th.glow2 || th.glow); light(bx + bw / 2, y + 6, bw * .4, th.glow2 || th.glow, .16, .12); } const stand = (n, x, f) => { const [, h] = size(n); put(n, x, base - h, null, f); };
     if (ceo) { stand('bookshelf', fx + 4); stand('plant_tall', fx + 42); stand('fish_tank', fx + fw - 64, Math.floor(t * 5) % frames('fish_tank')); stand('floor_lamp', fx + 76); const c = fx + fw / 2; rect(c - 60, y + 14, 120, 26, '#0d0a10'); rect(c - 58, y + 16, 116, 22, world.health?.limit ? '#3a1216' : '#0f2230'); const [lc, ls] = world.health?.limit ? ['#ffb0a0', 'Limit reached'] : linkState(world.health); S.after.push(() => text(ls, c, y + 27.5, lc, { px: 11, align: 'center', max: 110 })); putPerson({ id: 'you', shirt: '#1d1a24', tie: '#c8964a' }, 'seated', c, base - 16); rect(c - 41, base - 27, 82, 27, '#16121a'); rect(c - 40, base - 26, 80, 8, '#8a4f2c'); rect(c - 40, base - 18, 80, 17, '#5e3220'); light(fx + 84, base - 40, 74, warm, .8, .16); light(c, y + 28, 80, '#6ab8e8', .6, .12); light(c, base - 24, 70, warm, .7, .1); light(fx + fw - 36, base - 28, 46, '#58c8e8', .8, .16); }
     else {
-      const M = { id: 'manager' + key, shirt: '#28304a', trousers: '#1c2233', tie: team }, m = Math.max(1, Math.min(4, Math.floor((fw - 78) / 74))), shown = [...agents].sort((a, b) => (b.status === 'waiting') - (a.status === 'waiting')).slice(0, m), dx0 = fx + 66;
+      const M = { id: 'manager' + key, shirt: '#28304a', trousers: '#1c2233', tie: team }, m = Math.max(1, Math.min(4, Math.floor((fw - 78) / 74))), shown = staff(p).sort((a, b) => (b.status === 'waiting') - (a.status === 'waiting')).slice(0, m), dx0 = fx + 66;
       stand('floor_lamp', fx + 2); light(fx + 10, base - 40, 66, warm, .85, .15); putPerson(M, 'standing', fx + 36, base); 
       for (let j = 0; j < m; j++) {
         const a = shown[j], dx = dx0 + j * ((fw - 74) / m), dy = base - 36, c = a && !['done', 'asleep'].includes(a.status) ? GLOW[a.cls] || GLOW.think : null;
@@ -48,7 +49,7 @@ function drawBuilding(t) {
         put('desk', dx, dy); light(dx + 9, dy + 10, a ? 40 : 30, warm, .72, a ? .14 : .07); if (c) { rect(dx + 12, dy, 32, 1, c); light(dx + 28, dy + 2, 50, c, .72, .24); }
         if (a) S.after.push(() => bubble(a, dx + (a.status === 'waiting' ? 6 : 28), dy - (a.status === 'waiting' ? 14 : 28), t + j));
       }
-      if (agents.length > m) S.after.push(() => plate('+' + (agents.length - m), shaft - 20, y + 16, '#ece4da')); if (boosted) light(fx + fw / 2, base - 30, fw * .5, '#ff7a30', .4, .2 + (still.matches ? 0 : Math.sin(t * 6) * .06));
+      if (p?.boss?.status) S.after.push(() => bubble(p.boss, fx + 36, base - 46, t)); if (staff(p).length > m) S.after.push(() => plate('+' + (staff(p).length - m), shaft - 20, y + 16, '#ece4da')); if (boosted) light(fx + fw / 2, base - 30, fw * .5, '#ff7a30', .4, .2 + (still.matches ? 0 : Math.sin(t * 6) * .06));
     }
     clear.push([fx + 2, Math.max(TOP, y + 8), fw - 4, 44]); rect(bx + 10, y + 11, 122, 80, '#16121a'); 
     S.after.push(() => {
@@ -66,7 +67,7 @@ function drawBuilding(t) {
 /* ---------- loop ---------- */
 function view(key, t, dt) {
   if (!key) return drawBuilding(t); const s = sceneOf(key), p = project(key); S.name = floorName(key); S.canHire = canOrder() && !!p?.path; S.open = laptopAgent();
-  if (key !== CEO) sync(s, p?.agents || []); step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S);
+  if (key !== CEO) { sync(s, staff(p)); post(s, p?.boss, t); } step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S);
 }
 const count = (l, ...s) => l.filter(a => s.includes(a.status)).length, everyone = () => world.projects.flatMap(p => p.agents);
 function greet() { const l = everyone(), n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return world.health?.limit ? 'We hit the usage limit' : n ? `${n} waiting for you` : b ? `${b} working right now` : 'All quiet. Click me'; }
@@ -95,13 +96,13 @@ function hop_(d) { const l = all(); if (!floorKey) return goTo(d > 0 ? l[0] : l[
 export function setParty() { party = !party; ring('level'); if (party && canOrder()) send('party').catch(() => { }); return party; }
 function act(h) {
   if (!h) return; tip();
-  if (h.juke) { toggleSound(); if (soundOn()) did('sound'); $('live').textContent = soundOn() ? 'Sound on' : 'Sound off'; } else if (h.tv) goTo(floorKey, null, 'link'); else if (h.boss) goTo(floorKey, null, 'manager'); else if (h.board) goTo(floorKey, null, 'board'); else if (h.review) goTo(floorKey, null, 'review'); else if (h.trophies) goTo(CEO, null, 'trophies'); else if (h.robot) ring('pet'); else if (h.ceo) h.ceo === 'party' ? setParty() : goTo(CEO, null, h.ceo);
+  if (h.juke) { toggleSound(); if (soundOn()) did('sound'); $('live').textContent = soundOn() ? 'Sound on' : 'Sound off'; } else if (h.tv) goTo(floorKey, null, 'link'); else if (h.boss || h.servers) goTo(floorKey, null, 'manager'); else if (h.board) goTo(floorKey, null, 'board'); else if (h.review) goTo(floorKey, null, 'review'); else if (h.trophies) goTo(CEO, null, 'trophies'); else if (h.robot) ring('pet'); else if (h.ceo) h.ceo === 'party' ? setParty() : goTo(CEO, null, h.ceo);
   else if (h.hire != null) hire(floorKey); else if (h.pet) { h.pet.pet.love = now() + 2; ring('pet'); did('pet'); } else if (h.floor) goTo(h.floor); else if (h.agent) goTo(floorKey, h.agent);
 }
 /* ---------- pointing: tooltips ---------- */
 const HELP = { report: ['Reports', 'What every project is doing'], order: ['Order all', 'Give one task to several projects'], boost: ['Boost', 'One agent keeps working toward a goal, round after round, until it is done or your chosen end comes'], night: ['Night shift', 'Agents work while you sleep and leave a report for the morning'], project: ['New project', 'Open a folder, create a project or copy one from GitHub. It becomes a new floor. Floors you removed come back from here too'], shop: ['Shop', 'Spend the coins your agents earn on decorations'], former: ['Former employees', 'Agents you fired. Rehire them or delete them for good'], link: ['Connection', 'Claude, usage limits and start-up'], party: ['Party', 'Lights and confetti'], access: ['The big red button', 'Gives every agent full access, so nobody asks you anything anymore. It warns you first'], stop: ['Stop all', 'Stop every agent started from here'] };
 function tipFor(h) {
-  if (h.juke) return ['Jukebox', soundOn() ? 'Click to turn the sound off' : 'Click to turn the sound on']; if (h.tv) return ['Usage and connection', 'Click for details']; if (h.board) { const b = project(floorKey)?.board || {}; return ['Task board', 'Write down tasks. Agents pick them up one by one', b.auto ? 'Automatic is on' : '']; } if (h.review) return ['Review desk', 'See what agents changed, then keep it, undo it or commit it']; if (h.trophies) return ['Trophies', `${world.trophies?.length || 0} won so far`]; if (h.robot) return ['Cleaning robot', 'It is very proud of this floor']; if (h.boss) return ['Manager', 'Click for a summary and actions']; if (h.assistant) return ['Assistant', 'Click for reports on every project']; if (h.ceo) return HELP[h.ceo];
+  if (h.juke) return ['Jukebox', soundOn() ? 'Click to turn the sound off' : 'Click to turn the sound on']; if (h.tv) return ['Usage and connection', 'Click for details']; if (h.board) { const b = project(floorKey)?.board || {}; return ['Task board', 'Write down tasks. Agents pick them up one by one', b.auto ? 'Automatic is on' : '']; } if (h.review) return ['Review desk', 'See what agents changed, then keep it, undo it or commit it']; if (h.trophies) return ['Trophies', `${world.trophies?.length || 0} won so far`]; if (h.robot) return ['Cleaning robot', 'It is very proud of this floor']; if (h.servers) { const b = project(floorKey)?.boss || {}; return ['Server room', b.testing ? 'The finished work is being tested together' : b.result === 'ready' ? 'Your finished changes passed their tests' : 'This is where work is tested']; } if (h.boss) { const b = project(floorKey)?.boss; return b?.goal && b.state === 'doing' ? ['Manager: ' + b.goal, plain(b.doing), b.helpers ? `${b.helpers} helper${b.helpers > 1 ? 's' : ''} at work` : 'Click to follow it'] : ['Manager', 'Click to give a goal or ask something']; } if (h.assistant) return ['Assistant', 'Click for reports on every project']; if (h.ceo) return HELP[h.ceo];
   if (h.pet) return [h.pet.species === 'dog' ? 'Office dog' : 'Office cat', 'Click to pet']; if (h.hire != null) return ['Free desk', 'Click to start a new agent']; if (h.floor) return h.floor === CEO ? ['CEO office', 'Reports, orders to all floors, boost'] : null;
   const a = h.agent && everyone().find(a => a.id === h.agent); if (!a) return null; const l = [nameOf(a) + ': ' + a.title, a.place ? a.place.label + '. ' + a.place.text : plain(a.doing)], m = Math.max(0, Math.round((Date.now() - a.started) / 6e4)); l.push([(a.place ? 'Stopped' : STATUS[a.status][0]) + (a.cls && a.status === 'working' ? ', ' + TOOL[a.cls].toLowerCase() : ''), a.tasks[1] ? `${a.tasks[0]} of ${a.tasks[1]} tasks` : '', a.tokens ? `${Math.round(a.tokens / 100) / 10}k tokens` : '', m < 1 ? 'just started' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`].filter(Boolean).join('  ·  ')); l.color = a.status === 'working' ? GLOW[a.cls] || STATUS.working[1] : STATUS[a.status][1]; return l;
 }
@@ -145,6 +146,6 @@ function hud() {
 }
 onArmed(() => { hud(); refreshPanel(); }); hello();
 const es = new EventSource('/events');
-let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
+let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; setBosses(w.projects.flatMap(p => p.boss?.ids || [])); const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
 es.onopen = hello; es.onerror = () => { $('title').textContent = 'Reconnecting to the factory…'; $('state').textContent = 'Factory not running'; $('state').style.setProperty('--c', '#ff8674'); };
 addEventListener('resize', resize); addEventListener('hashchange', route); resize(); route(); frame();

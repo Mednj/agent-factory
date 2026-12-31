@@ -51,12 +51,18 @@ exports.adapt = raw => {
   return e;
 };
 
+// A line of a session file that isn't even JSON.
+exports.unreadable = () => { seen.lines++; seen.bad++; };
+
 // One line of `claude -p --output-format stream-json`. Answers what the runner needs, or null.
 exports.stream = raw => {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.type === 'system' && raw.subtype === 'init') return { kind: 'init', commands: Array.isArray(raw.slash_commands) ? raw.slash_commands.filter(s => typeof s === 'string') : null };
   if (raw.type === 'rate_limit_event') return { kind: 'limit', raw };
-  if (raw.type === 'result') return { kind: 'result', text: raw.result == null ? '' : String(raw.result), error: !!raw.is_error };
+  // earlier: what was answered before background work (a helper, say) started one more turn, oldest first
+  if (raw.type === 'result') return { kind: 'result', text: str(raw.result) || (raw.result == null ? '' : String(raw.result)), error: !!raw.is_error, ...(Array.isArray(raw.earlier_results) ? { earlier: raw.earlier_results.filter(s => typeof s === 'string') } : {}) };
+  // the names of steps that have run, so the runner can tell when Claude Code skipped the factory's rules
+  if (raw.type === 'assistant' || raw.type === 'user') { const l = Array.isArray(raw.message?.content) ? raw.message.content : [], start = l.filter(b => b?.type === 'tool_use' && b.id).map(b => [String(b.id), str(b.name)]), end = l.filter(b => b?.type === 'tool_result' && b.tool_use_id && !b.is_error).map(b => String(b.tool_use_id)); return start.length || end.length ? { kind: 'steps', start, end } : null; }
   return null;
 };
 
