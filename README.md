@@ -6,9 +6,9 @@ You see at a glance who is working, who is thinking, who needs you and who is do
 
 **It runs only on your computer.** Watching costs no tokens: the factory reads the session files that Claude Code already writes. Node.js 18 or newer, no `npm install`, no dependencies.
 
-[![Watch the video: an office floor where the manager has split a job between five agents](docs/video.jpg)](docs/agent-factory.mp4)
+[![Watch the video: an office floor where the manager has split a job between five agents](docs/video.jpg)](https://cdn.jsdelivr.net/gh/Mednj/agent-factory@main/docs/agent-factory.mp4)
 
-**[▶ Watch the video](docs/agent-factory.mp4)** (1 min 37 s, with sound). The projects in it are invented, and the two scenes marked "Coming next" are not in the game yet.
+**[▶ Watch the video](https://cdn.jsdelivr.net/gh/Mednj/agent-factory@main/docs/agent-factory.mp4)** (1 min 37 s, with sound). The projects in it are invented, and the two scenes marked "Coming next" are not in the game yet.
 
 ![The building: the CEO office on top, then one floor per project, with agents at their desks. One raises a hand because it needs an approval](docs/building.png)
 
