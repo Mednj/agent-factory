@@ -14,7 +14,10 @@ function registry() {
     .register({ id: 'gossip', name: 'Office Gossip', label: 'Fictional office dialogue', cooldown: 180, instruction: 'Short office conversation.', due: c => c.events.length > 0 || c.idle })
     .register({ id: 'journalist', name: 'Factory Journalist', label: 'Fictional factory newspaper', cooldown: 1800,
       instruction: 'You edit The Daily Pixel, a tiny internal newspaper. Cover supplied milestones and employee achievements with a humorous headline and 1-2 short paragraphs. You may interview supplied employees about coffee or culture; quotes are fictional. Rivalries are friendly fiction. No invented real incidents, deliveries, bugs or performance findings.',
-      due: c => c.events.some(e => ['task_done', 'task_check', 'tests_passed'].includes(e.type)) });
+      due: c => c.events.some(e => ['task_done', 'task_check', 'tests_passed'].includes(e.type)) })
+    .register({ id: 'auditor', name: 'Surprise Auditor', label: 'Advisory audit · fictional inspector', cooldown: 3600,
+      instruction: 'You are an excessively serious, independent factory inspector. Visit the supplied department unannounced. Report potential token inefficiencies ONLY as possibilities from supplied telemetry. Written output tokens are not billed/total tokens; there is no evidence about task complexity or model necessity. Do not invent expenses, savings, percentages or verified waste. Put NO numbers in prose: numeric evidence is displayed separately. Recommend measurement or a CEO-authorized experiment. Any warning or fine is fictional. Never change workflows, processes, model settings or permissions.',
+      due: c => c.telemetry?.outputTokens >= 12000 || c.events.some(e => ['tool_failed', 'task_failed'].includes(e.type)) });
 }
 const text = { type: 'string', minLength: 1, maxLength: 240 };
 function reportSchema(facts, people) {

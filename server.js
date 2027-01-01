@@ -784,7 +784,7 @@ function scan() {
   // An allowlisted projection only: no task text, transcripts, code, paths, tool input or credentials.
   const byAgent = new Map(live.map(s => [s.id, s]));
   life.observe(out.projects.map(p => ({ key: p.key, name: p.name, ship: p.ship,
-    agents: p.agents.map(a => { const fail = byAgent.get(a.id)?.events.findLast(e => e.kind === 'tool' && e.state === 'fail'); return { id: a.id, sub: a.sub, boss: a.boss, role: a.role, status: a.status, since: a.since, failureSeq: fail?.n, failureAt: fail?.ts }; }),
+    agents: p.agents.map(a => { const fail = byAgent.get(a.id)?.events.findLast(e => e.kind === 'tool' && e.state === 'fail'); return { id: a.id, sub: a.sub, boss: a.boss, role: a.role, status: a.status, since: a.since, tokens: a.tokens, tools: a.tools, model: a.model, failureSeq: fail?.n, failureAt: fail?.ts }; }),
     lifeTasks: team.board(p.key).tasks.map(t => ({ id: t.id, n: t.n, status: t.status, agent: t.agent, at: t.log?.at(-1)?.at || t.at })),
   })));
   life.tick(); out.life = life.summary();

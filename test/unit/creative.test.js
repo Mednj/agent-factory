@@ -28,4 +28,13 @@ test('specialist auto scheduling honors its switch, evidence trigger and cooldow
   assert.equal(f.calls.length, 1); assert.equal(f.calls[0].key, 'journalist');
   f.advance(30001); f.life.tick(); assert.equal(f.calls.length, 1);
 });
+test('auditor cites measured counters, cannot invent savings and has no operational write surface', async () => {
+  const f = fixture(); f.projects[0].agents[0] = { ...f.projects[0].agents[0], tokens: 15000, tools: 30, model: 'claude-opus-4' }; f.life.observe(f.projects); f.life.configure({ agents: { auditor: true } });
+  const before = JSON.stringify(f.projects), report = await f.life.generate('auditor', { manual: true });
+  assert.equal(report.advisory, true); assert.equal(report.fictionalFine.unit, 'imaginary coffee credits');
+  assert.ok(report.facts.some(f => /15000 written output tokens/.test(f.fact))); assert.ok(report.facts.some(f => /necessity|suitability/.test(f.fact))); assert.equal(JSON.stringify(f.projects), before);
+  assert.ok(f.calls[0].messages[0].content.includes('Never change workflows'));
+  f.provider.generate = async () => ({ text: JSON.stringify({ ...output, headline: 'Save 90% immediately' }) });
+  await assert.rejects(f.life.generate('auditor', { manual: true }), /numeric audit claims/);
+});
 module.exports = { fixture, output };
