@@ -11,6 +11,7 @@ import { say as speak, canSpeak, hush } from './voice.js';
 import { shipView, shipList, placeTag } from './ship.js';
 import { chatView, factList } from './talk.js';
 import { nextView, nextSettings } from './next.js';
+import { lifePanel } from './life.js';
 const $ = id => document.getElementById(id), el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x != null)); return e; };
 export function ago(t) { if (!t) return ''; const m = (Date.now() - t) / 6e4; return m < 60 ? Math.max(1, Math.round(m)) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
 const at = ms => new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }), btn = (label, f, c = '') => { const b = el('button', c, label); b.type = 'button'; b.onclick = async () => { b.disabled = true; try { await f(); } catch (e) { say(e.message); } b.disabled = false; }; return b; };
@@ -21,7 +22,7 @@ export function openPanel(q, f) { if (full === q && key === f && kind) return; f
 export const redraw = () => { sig = ''; return refreshPanel(); };
 export function closePanel() { if (kind) hush(); kind = null; full = ''; if ($('panel').open) $('panel').close(); }
 export async function refreshPanel() {
-  if (!kind || !getWorld()) return; const k = kind, n = ++seq, draw = { manager, report, order: orderAll, boost: boostPanel, link, stop, board, review, night, trophies, shop, former, access: nuke, rules, ship: shipAll, project: newProject, help, form: null }[k]; if (!draw) return;
+  if (!kind || !getWorld()) return; const k = kind, n = ++seq, draw = { manager, report, order: orderAll, boost: boostPanel, link, stop, board, review, night, trophies, shop, former, access: nuke, rules, ship: shipAll, project: newProject, help, life: () => lifePanel({ item, keep, can: canOrder(), refresh: redraw, goTo }), form: null }[k]; if (!draw) return;
   let r; try { r = await draw(); } catch { r = ['Not available', [el('p', '', 'I can’t reach the factory. If its window is closed, open it again with start.')], '']; } if (!r || n !== seq || kind !== k) return; const [title, body, s] = r; if (s && s === sig) return; sig = s || ''; $('p-title').textContent = title; const on = document.activeElement, top = $('p-body').scrollTop; $('p-body').replaceChildren(...body.filter(Boolean)); for (const x of $('p-body').querySelectorAll('[data-keep]')) x.replaceWith(keep[x.dataset.keep]); if (on?.isConnected && on !== document.activeElement && $('p-body').contains(on)) on.focus({ preventScroll: true }); $('p-body').scrollTop = top;
 }
 // It asks in the browser's own dialog: panels are redrawn whenever an agent moves, and a "click again" button

@@ -6,6 +6,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), os = r
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const runner = require('./runner'), health = require('./health'), manager = require('./manager'), store = require('./store'), review = require('./review'), workspace = require('./workspace'), team = require('./team'), goals = require('./goals'), results = require('./results'), desk = require('./desk'), staff = require('./staff'), access = require('./access'), policy = require('./policy'), sandbox = require('./sandbox'), transcript = require('./transcript'), ship = require('./ship'), talk = require('./talk'), upcoming = require('./next');
+const { FactoryLife, fresh: freshLife } = require('./life/engine');
+let life;
 
 const argv = process.argv.slice(2);
 const flag = n => argv.includes('--' + n);
@@ -541,6 +543,10 @@ function byId(id) {
 const known = k => { if (![...floors.values()].some(f => f.key === k)) throw new Error('I don’t know this project.'); return k; };
 const ACTIONS = {
   hello: () => ({}),
+  life_settings: ({ settings }) => life.configure(settings),
+  async life_check() { await life.provider.check(); return life.view(); },
+  async life_generate({ agent = 'gossip', floor }) { if (floor) known(floor); return await life.generate(agent, { manual: true, floor }) || {}; },
+  life_reset: () => life.reset(),
   task_add: ({ floor, text, mode, model, effort, files, prio, kind, after, goal, done }) => { runner.check({ mode, model, effort }); desk.attach('', files); return team.add(known(floor), text, { mode, model, effort, files, prio, kind, after, goal, done }); },
   task_many: ({ floor, mode, goal, tasks }) => (runner.check({ mode }), team.addMany(known(floor), { mode, goal, tasks, from: 'planned by the manager' })),
   async plan({ floor, goal }) { // the manager splits a goal into tasks; nothing goes on the board until you say so
@@ -775,6 +781,13 @@ function scan() {
       agents: live.filter(s => s.floor === f).sort((a, b) => a.started - b.started).map(s => s.view(now)),
     })),
   };
+  // An allowlisted projection only: no task text, transcripts, code, paths, tool input or credentials.
+  const byAgent = new Map(live.map(s => [s.id, s]));
+  life.observe(out.projects.map(p => ({ key: p.key, name: p.name, ship: p.ship,
+    agents: p.agents.map(a => { const fail = byAgent.get(a.id)?.events.findLast(e => e.kind === 'tool' && e.state === 'fail'); return { id: a.id, sub: a.sub, boss: a.boss, role: a.role, status: a.status, since: a.since, failureSeq: fail?.n, failureAt: fail?.ts }; }),
+    lifeTasks: team.board(p.key).tasks.map(t => ({ id: t.id, n: t.n, status: t.status, agent: t.agent, at: t.log?.at(-1)?.at || t.at })),
+  })));
+  life.tick(); out.life = life.summary();
   const js = JSON.stringify(out);
   if (js !== snapshot) { snapshot = js; for (const r of clients) r.write(`data: ${js}\n\n`); }
   scanned = true;
@@ -809,6 +822,8 @@ const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
   if (u.pathname === '/access') return json(() => ({ ...access.view(), log: access.log() }));
   if (u.pathname === '/policy') return json(() => ({ rules: policy.rules(), log: policy.log(), sandbox: u.searchParams.get('floor') ? sandbox.of(u.searchParams.get('floor')) : null }));
   if (u.pathname === '/shop') return json(() => team.shop());
+  if (u.pathname === '/life') return json(() => life.view());
+  if (u.pathname === '/life/employee') return json(() => life.employee(u.searchParams.get('id')));
   const cwdOf = () => { const f = [...floors.values()].find(f => f.key === u.searchParams.get('floor')); if (!f?.path) throw new Error('No folder'); return f.path; };
   if (u.pathname === '/files') return json(() => desk.find(cwdOf(), u.searchParams.get('q')));
   if (u.pathname === '/commands') return json(() => desk.commands(cwdOf()));
@@ -821,7 +836,7 @@ const server = http.createServer({ requestTimeout: 0 }, (req, res) => {
     if (!s) { res.writeHead(404).end('{}'); return; }
     if (s instanceof Session && !s.sub && s.floor?.path && !flag('demo')) (ship.last(s.floor.path) ? Promise.resolve() : lookAt(s.floor, false)).then(() => freshen([s.id], s.floor), () => { });
     res.writeHead(200, { 'Content-Type': TYPES['.json'] });
-    res.end(JSON.stringify({ ...s.view(Date.now()), ask: s.request ? card(s.request()) : null, review: review.forAgent(s.id), used: (({ mode, model, effort }) => ({ mode, model, effort }))(desk.about(s.id)), access: access.until(s.id, s.floor?.key), accessBy: access.why(s.id, s.floor?.key), queue: (queues.get(s.id) || []).map(m => ({ text: m.text, files: m.files?.length || 0 })), floor: s.floor?.key, branch: s.branch || '', cwd: s.cwd || '', helpers: helpersOf(s), taskList: s.tasks.map(({ text, status }) => ({ text, status })), files: [...s.files].reverse().slice(0, 40), events: s.events }));
+    res.end(JSON.stringify({ ...s.view(Date.now()), life: life.employee(s.id), ask: s.request ? card(s.request()) : null, review: review.forAgent(s.id), used: (({ mode, model, effort }) => ({ mode, model, effort }))(desk.about(s.id)), access: access.until(s.id, s.floor?.key), accessBy: access.why(s.id, s.floor?.key), queue: (queues.get(s.id) || []).map(m => ({ text: m.text, files: m.files?.length || 0 })), floor: s.floor?.key, branch: s.branch || '', cwd: s.cwd || '', helpers: helpersOf(s), taskList: s.tasks.map(({ text, status }) => ({ text, status })), files: [...s.files].reverse().slice(0, 40), events: s.events }));
     return;
   }
   const f = path.join(PUBLIC, path.normalize(u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname)));
@@ -846,6 +861,8 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('Watching: ' + projectRoots.join(', ') + '\nClose this window to stop it.');
   console.log(`If the buttons are missing, open this link instead: ${home}`);
   store.init(HOME); desk.init(HOME, roots); staff.init(HOME); workspace.init(HOME); policy.init(HOME);
+  const lifeState = store.get('factory-life', freshLife());
+  life = new FactoryLife({ state: lifeState, save: state => { Object.assign(lifeState, state); store.save('factory-life'); }, changed: soon, nameOf: id => talk.nameOf(id) });
   team.init({ launch, busy: busyFloor, boost: p => ACTIONS.boost(p).catch(e => notice(e.message)), boostOf: k => boosts.get(k), unboost: (k, soft) => { // soft: the round that is running may finish, but no new one starts. Answers the agent still working, if any.
     const b = boosts.get(k); if (!b || b.state === 'ended') return '';
     if (soft && runner.active(b.id)) { b.state = 'ended'; b.why = 'The night was over.'; notice(`Boost on ${floorName(k)} ends after this round. The night was over.`); return b.id; }

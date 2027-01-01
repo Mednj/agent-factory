@@ -1,0 +1,126 @@
+// Factory Life uses the existing panel, navigation and order key. Generated content is always text.
+import { order } from './orders.js';
+import { rect, text, plate, V } from './art.js';
+const el = (tag, cls, ...children) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children.filter(x => x != null)); return e; };
+const stamp = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const mib = n => n == null ? 'unavailable' : (n / 1048576).toFixed(0) + ' MiB';
+const section = (name, ...children) => el('section', '', el('h3', '', name), ...children);
+function button(label, run, refresh, cls = '') {
+  const b = el('button', cls, label); b.type = 'button';
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await run(); document.getElementById('p-msg').textContent = ''; }
+    catch (e) { document.getElementById('p-msg').textContent = e.message; }
+    finally { b.disabled = false; refresh(); }
+  };
+  return b;
+}
+function field(form, label, name, value, range) {
+  const input = el('input'); input.name = name; input.value = value; input.type = range ? 'number' : 'text';
+  if (range) { input.min = range[0]; input.max = range[1]; input.step = range[2] || 1; }
+  const l = el('label', '', el('span', '', label), input); form.append(l); return input;
+}
+function configuration(d, refresh, can) {
+  const cfg = d.settings, f = el('form', 'life-settings');
+  field(f, 'Ollama address on this computer', 'endpoint', cfg.endpoint);
+  const select = el('select'); select.name = 'model'; select.setAttribute('aria-label', 'Local model');
+  const models = d.provider.models;
+  if (!models.some(m => m.name === cfg.model)) select.append(Object.assign(el('option', '', cfg.model + ' (not detected)'), { value: cfg.model }));
+  for (const m of models) select.append(Object.assign(el('option', '', m.name + (!m.local ? ' (cloud model unavailable)' : '')), { value: m.name, disabled: !m.local }));
+  select.value = cfg.model; f.append(el('label', '', el('span', '', 'Local model'), select));
+  for (const [label, name, range] of [
+    ['Context tokens', 'contextSize', [1024, 8192]], ['Maximum output tokens', 'outputLength', [64, 1024]], ['Temperature', 'temperature', [0, 1.5, 0.05]],
+    ['Keep model loaded after use (seconds)', 'keepAlive', [0, 600]], ['Request timeout (seconds)', 'timeout', [10, 300]],
+    ['Minimum time between automatic generations (seconds)', 'frequency', [30, 3600]], ['Casual conversation after inactivity (seconds)', 'idleFrequency', [60, 7200]], ['Humor', 'humor', [0, 1, 0.05]],
+  ]) field(f, label, name, cfg[name], range);
+  const yieldInput = Object.assign(el('input'), { name: 'yieldWhileBusy', type: 'checkbox', checked: cfg.yieldWhileBusy });
+  f.append(el('label', 'life-check', yieldInput, 'Defer automatic inference while engineering agents work'));
+  const submit = el('button', 'yes', 'Save local settings'); submit.type = 'submit'; f.append(submit);
+  for (const input of f.elements) input.disabled = !can;
+  f.onsubmit = async e => {
+    e.preventDefault(); const data = new FormData(f), patch = {};
+    for (const key of ['endpoint', 'model']) patch[key] = data.get(key);
+    for (const key of ['contextSize', 'outputLength', 'temperature', 'keepAlive', 'timeout', 'frequency', 'idleFrequency', 'humor']) patch[key] = Number(data.get(key));
+    patch.yieldWhileBusy = yieldInput.checked; submit.disabled = true;
+    try { await order('life_settings', { settings: patch }); document.getElementById('p-msg').textContent = 'Local settings saved.'; }
+    catch (err) { document.getElementById('p-msg').textContent = err.message; }
+    finally { submit.disabled = false; refresh(); }
+  };
+  return f;
+}
+function conversation(h, goTo) {
+  const box = el('article', 'life-entry', el('div', 'life-meta', stamp(h.at) + ' · Fictional office dialogue · ' + h.model));
+  for (const l of h.lines || []) {
+    const name = el('button', 'link', l.name); name.type = 'button'; name.onclick = () => goTo(h.floor, null, 'life:employee:' + l.employee);
+    box.append(el('p', '', name, ': “' + l.text + '”'));
+  }
+  const facts = el('details', '', el('summary', '', 'Observed facts behind this fiction'));
+  facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.fact)) : [el('p', 'dim', 'Casual conversation. No project event is claimed.')]));
+  box.append(facts); return box;
+}
+function employeeView(p, d, goTo) {
+  if (!p) return el('p', '', 'This employee is no longer in simulation memory.');
+  const traits = el('dl', 'life-traits');
+  for (const [k, n] of Object.entries(p.traits)) traits.append(el('div', '', el('dt', '', k), el('dd', '', n + '/100')));
+  return el('div', '', el('p', 'lead', `${p.name} · ${p.role} · ${p.department}`),
+    el('p', 'dim', 'Fictional personality. It never changes this employee’s real responsibilities or permissions.'), traits,
+    el('p', '', 'Style: ' + p.style + '. Favorite topics: ' + p.topics.join(', ') + '.'),
+    el('p', '', `${p.interactions} fictional interactions. ${p.xp} culture XP. Reputation ${p.reputation}. Fictional title: ${p.title}.`),
+    el('p', 'dim', p.summary || 'No fictional memories yet.'),
+    section('Recent interactions', ...d.history.filter(h => h.lines?.some(l => l.employee === p.id)).slice(-6).reverse().map(h => conversation(h, goTo))));
+}
+export async function lifePanel({ item, keep, can, refresh, goTo }) {
+  const response = await fetch('/life'); if (!response.ok) throw new Error('Factory Life is unavailable.');
+  const d = await response.json(), cfg = d.settings, p = d.provider;
+  const signature = JSON.stringify([item, d, can]);
+  if (item?.startsWith('employee:')) return ['Employee personality', [button('← Factory Life', () => goTo('#ceo', null, 'life'), refresh), employeeView(d.profiles.find(p => p.id === item.slice(9)), d, goTo)], signature];
+  const action = (label, what, body, cls) => button(label, () => order(what, body), refresh, cls);
+  const controls = el('div', 'row');
+  if (can) controls.append(action(cfg.enabled ? 'Disable Factory Life' : 'Enable Factory Life', 'life_settings', { settings: { enabled: !cfg.enabled } }, cfg.enabled ? '' : 'yes'),
+    action(cfg.paused ? 'Resume inference' : 'Pause inference', 'life_settings', { settings: { paused: !cfg.paused } }),
+    button('Refresh model list', async () => { await order('life_check'); delete keep.lifeForm; }, refresh));
+  const activity = p.active ? `Local inference: ${p.active.agent}, started ${stamp(p.active.at)}` : cfg.paused ? 'Local inference is paused.' : !cfg.enabled ? 'Factory Life is off.' : d.deferred ? 'Waiting while engineering agents work.' : 'Local inference is idle.';
+  const connection = p.state === 'connected' ? `Ollama connected · ${p.models.filter(m => m.local).length} local models` : p.state === 'checking' ? 'Checking Ollama…' : 'Ollama unavailable';
+  const body = [el('p', 'lead', 'Office stories, powered by your local model.'),
+    el('p', 'dim', 'Dialogue is fiction. Observed activity is listed separately. Culture never changes real tasks, permissions or engineering decisions.'),
+    controls, el('p', '', connection), p.error ? el('p', 'warn', p.error) : null,
+    p.state === 'connected' && !p.selectedInstalled ? el('p', 'warn', 'The selected model is not installed locally. Select an installed model below. No cloud fallback is used.') : null,
+    el('p', '', activity + ` Queue: ${p.queued}/4. Concurrency: ${p.concurrency}.`), d.error || p.metrics.error ? el('p', 'warn', d.error || p.metrics.error) : null,
+    !can ? el('p', 'dim', 'This window can only watch. Open the factory with start to change settings.') : null];
+  const agents = el('div', 'row');
+  if (can) {
+    agents.append(action(cfg.agents.gossip ? 'Turn Office Gossip off' : 'Turn Office Gossip on', 'life_settings', { settings: { agents: { gossip: !cfg.agents.gossip } } }));
+    const generate = action('Start a conversation', 'life_generate', { agent: 'gossip' }, 'yes'); generate.disabled = !cfg.enabled || cfg.paused || !cfg.agents.gossip || d.busy; agents.append(generate);
+  }
+  body.push(section('Office Gossip', agents, el('p', 'dim', `Up to one automatic conversation every ${cfg.frequency} seconds; idle chat after ${cfg.idleFrequency} seconds of quiet. Real approval indicators always take priority over speech bubbles.`)));
+  const metric = p.metrics.last;
+  body.push(section('Measured activity', el('p', '', `${p.metrics.completed} completed requests · ${p.metrics.failed} failed · ${p.metrics.cancelled} cancelled`),
+    metric ? el('p', '', `Last request: ${(metric.ms / 1000).toFixed(1)} s, load ${(metric.loadMs / 1000).toFixed(1)} s, ${metric.promptTokens} input / ${metric.outputTokens} output tokens, ${metric.tokensPerSecond ?? 'unknown'} tokens/s.`) : el('p', 'dim', 'No inference measured in this server session.'),
+    ...p.running.map(m => el('p', '', `${m.name}: Ollama reports ${mib(m.vramBytes)} VRAM, ${mib(m.bytes)} total model footprint, context ${m.contextSize ?? 'unknown'}, expiry ${m.expiresAt ? stamp(m.expiresAt) : 'unknown'}.`)),
+    el('p', 'dim', `Factory server RAM: ${mib(p.resources.serverRssBytes)}. System RAM available: ${mib(p.resources.systemFreeBytes)} / ${mib(p.resources.systemTotalBytes)}. These are not measurements of Ollama process RAM. The 6 GB targets are not guaranteed. Memory status refreshes every 30 seconds.`)));
+  keep.lifeForm ||= configuration(d, refresh, can);
+  for (const input of keep.lifeForm.elements) input.disabled = !can;
+  const formSlot = el('div'); formSlot.dataset.keep = 'lifeForm';
+  const config = el('details', 'fold', el('summary', '', 'Local model and frequency settings'), formSlot); config.open = !!keep.lifeConfigOpen; config.ontoggle = () => { if (config.isConnected) keep.lifeConfigOpen = config.open; }; body.push(config);
+  body.push(section('Employees', el('div', 'row', ...d.profiles.slice().sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 40).map(p => button(p.name + ' · ' + p.department, () => goTo(p.floor, null, 'life:employee:' + p.id), refresh)))));
+  body.push(section(`Conversation history (${d.history.length}/${d.limits.history})`, ...(d.history.length ? d.history.slice().reverse().map(h => conversation(h, goTo)) : [el('p', 'dim', 'No conversations yet. Enable Factory Life and start one, or wait for activity.')] )));
+  if (can) body.push(button('Reset simulation history', async () => {
+    if (confirm('Reset fictional history, relationships and culture XP? Personalities and settings stay. Real projects are unaffected.')) await order('life_reset');
+  }, refresh, 'bad'));
+  return ['Factory Life', body, signature];
+}
+// Dialogue is sequenced by server timestamps, so reconnecting does not replay old conversations.
+export function lifeSpeech(s, S) {
+  const recent = S.world?.life?.latest || [], h = recent.findLast(h => h.agent === 'gossip' && h.floor === s.key);
+  if (!h?.lines?.length) return;
+  const elapsed = Date.now() - h.at, line = h.lines[Math.floor(elapsed / 11000)];
+  if (elapsed < 0 || !line) return;
+  const actor = s.actors.get(line.employee), manager = line.employee === 'manager:' + s.key;
+  const person = manager ? s.boss : actor;
+  if (!person || actor && (!['done', 'asleep'].includes(actor.a.status) || actor.a.place?.ask) || manager && s.boss.job) return;
+  const x = Math.max(100, Math.min(V.W - 100, person.x)), y = Math.max(V.TOP + 26, person.y - 78);
+  // Two short pixel plates retain the factory's established colors and text sizing.
+  plate('Fiction · ' + line.name, x, y - 15, '#7fe0d8', false, 190);
+  plate(line.text, x, y, '#fff1e0', true, Math.min(290, V.W - 20));
+  rect(person.x - 1, y + 9, 3, 5, '#7fe0d8');
+}

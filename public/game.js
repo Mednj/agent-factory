@@ -9,6 +9,7 @@ import { canOrder, onArmed, hello, order as send } from './orders.js';
 import { openLaptop, closeLaptop, laptopAgent, refreshLaptop } from './laptop.js';
 import { openPanel, closePanel, refreshPanel, hire, ago } from './panels.js';
 import { showIntro, refreshIntro, closeIntro } from './intro.js';
+import { lifeSpeech } from './life.js';
 export { STATUS };
 
 const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map();
@@ -67,7 +68,7 @@ function drawBuilding(t) {
 /* ---------- loop ---------- */
 function view(key, t, dt) {
   if (!key) return drawBuilding(t); const s = sceneOf(key), p = project(key); S.name = floorName(key); S.canHire = canOrder() && !!p?.path; S.open = laptopAgent();
-  if (key !== CEO) { sync(s, staff(p)); post(s, p?.boss, t); } step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S);
+  if (key !== CEO) { sync(s, staff(p)); post(s, p?.boss, t); } step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S); if (key !== CEO) lifeSpeech(s, S);
 }
 const count = (l, ...s) => l.filter(a => s.includes(a.status)).length, everyone = () => world.projects.flatMap(p => p.agents);
 function greet() { const l = everyone(), n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return world.health?.limit ? 'We hit the usage limit' : n ? `${n} waiting for you` : b ? `${b} working right now` : 'All quiet. Click me'; }
@@ -125,7 +126,7 @@ addEventListener('keydown', e => {
 });
 export function neighbour(id, d) { const l = project(floorKey)?.agents || [], i = l.findIndex(a => a.id === id); if (l.length) goTo(floorKey, l[(i + d + l.length) % l.length].id); }
 export const leaveLaptop = () => goTo(floorKey);
-$('back').onclick = () => goTo(); $('up').onclick = () => hop_(-1); $('down').onclick = () => hop_(1); $('new').onclick = () => hire(floorKey);
+$('back').onclick = () => goTo(); $('up').onclick = () => hop_(-1); $('down').onclick = () => hop_(1); $('new').onclick = () => hire(floorKey); $('life').onclick = () => goTo(CEO, null, 'life');
 $('alert').onclick = () => { for (const p of world.projects) for (const a of p.agents) if (a.status === 'waiting') return goTo(p.key, a.id); };
 $('full').onclick = () => world.access ? goTo(CEO, null, 'access') : goTo(floorKey, null, 'manager'); $('ship').onclick = () => { const l = world.projects.filter(p => p.ship?.ask); l.length === 1 ? goTo(l[0].key, null, l[0].ship.next ? 'manager' : 'manager:code') : goTo(floorKey, null, 'ship'); }; $('help').onclick = () => goTo(floorKey, null, 'help'); $('coins').onclick = () => goTo(floorKey, null, 'shop'); $('state').onclick = () => goTo(floorKey, null, 'link');
 /* ---------- updates ---------- */

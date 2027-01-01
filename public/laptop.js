@@ -125,6 +125,7 @@ let sideSig = ''; const seenHelp = {};
 function side(d) {
   const sig = id + canOrder() + JSON.stringify([d.taskList, d.files, d.tools, d.tokens, d.model, d.branch, d.status, d.review, d.used, d.access, d.accessBy, d.helpers, steps]); if (sig === sideSig && $('l-side').firstChild) return; sideSig = sig; const side = [], acts = el('div', 'acts'), B = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; acts.append(b); return b; };
   if (d.boss) B('← Back to the manager chat', () => goTo(d.floor, null, 'manager'));
+  if (d.life) B('Personality & office interactions', () => goTo(d.floor, null, 'life:employee:' + id));
   if (d.used?.mode === 'plan' && rest(d) && canOrder()) B('Build this plan', () => { mode.value = 'acceptEdits'; submit('The plan is good. Build it now, test your work, and finish with a short summary.', 'acceptEdits', false); }, 'yes');
   if (d.review) B(`See the changes (${d.review.files})`, () => goTo(d.floor, null, 'review:' + d.review.id), d.review.status === 'open' ? 'yes' : '');
   if (canOrder() && !d.sub && !d.chat) {
