@@ -57,3 +57,23 @@ test('low available RAM defers automatic inference while manual CEO generation r
   f.life.tick(); assert.equal(f.calls.length, 0); assert.match(f.life.view().deferredReason, /free system RAM/);
   await f.life.generate('gossip', { manual: true }); assert.equal(f.calls.length, 1);
 });
+test('fake demo workers do not block automatic stories while real workers retain priority', async () => {
+  const demo = fixture({ demo: true }); demo.life.observe(project('working')); demo.advance(8001); demo.life.tick(); await new Promise(r => setImmediate(r));
+  assert.equal(demo.calls.length, 1); assert.equal(demo.life.view().deferred, false); assert.equal(demo.life.view().demo, true);
+  const real = fixture(); real.life.observe(project('working')); real.advance(700000); real.life.tick(); assert.equal(real.calls.length, 0); assert.match(real.life.view().deferredReason, /engineering/);
+});
+test('activating gossip starts one intro promptly without bypassing real-work or memory guards', async () => {
+  const f = fixture(); f.life.configure({ enabled: false }); f.life.configure({ enabled: true }); f.advance(8001); f.life.tick(); await new Promise(r => setImmediate(r)); assert.equal(f.calls.length, 1);
+  const limited = fixture(); limited.provider.view = () => ({ resources: { systemFreeBytes: 100 } }); limited.life.configure({ enabled: false }); limited.life.configure({ enabled: true }); limited.advance(8001); limited.life.tick(); assert.equal(limited.calls.length, 0);
+});
+test('scene payload retains missed dialogue, publishes switches and excludes waiting speakers', async () => {
+  const f = fixture(); await f.life.generate('gossip', { manual: true }); f.advance(700000);
+  const scene = f.life.summary(); assert.equal(scene.latest.length, 1); assert.equal(scene.agents.gossip, true); assert.ok(scene.people.length <= LIMITS.profiles);
+  f.life.observe(project('waiting')); assert.ok(!f.life.people('floor').some(p => p.id === 'alice'));
+});
+test('one repeated line does not discard two fresh speakers', async () => {
+  const f = fixture(); await f.life.generate('gossip', { manual: true });
+  const p = project(); p[0].agents.push({ id: 'bea', status: 'done' }); f.life.observe(p);
+  f.provider.generate = async () => ({ text: JSON.stringify({ lines: [{ speaker: 'E1', text: 'The coffee has ambition.' }, { speaker: 'E2', text: 'My plant wants a window seat.' }, { speaker: 'E3', text: 'The kettle is considering a corner desk.' }] }) });
+  const h = await f.life.generate('gossip', { manual: true }); assert.equal(h.lines.length, 2); assert.ok(h.lines.every(l => l.text !== 'The coffee has ambition.'));
+});

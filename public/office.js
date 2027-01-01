@@ -4,6 +4,7 @@ import { sky, windows, festive } from './sky.js';
 import { soundOn, playing } from './sound.js';
 import { nameOf } from './names.js';
 import { lifeVisitors } from './life.js';
+import { canSocialize, socialPlans, specialistPlans, visitorRoute, lifePlayback } from './life-stage.js';
 export const CEO = '#ceo', leaving = new Set(); // leaving: fired agents, who carry a box to the elevator
 const BANTER = ['Coffee first', 'It works on my desk', 'Who ate my cookie?', 'Nice weather up here', 'Did someone say pizza?', 'I love green tests', 'One more coffee?', 'Tabs or spaces?', 'My code compiled!', 'Ask me for more work', 'The cat sat on my keys', 'I fixed it. I think.', 'No bugs, only surprises'];
 const outline = (x, y, w, h, c = '#e09a5c') => { g.strokeStyle = c; g.lineWidth = 2; g.strokeRect(x, y, w, h); };
@@ -70,23 +71,37 @@ export function sync(s, agents) { // match the people in the room to the agents 
   for (const a of agents) {
     let k = s.actors.get(a.id); if (!k) { const taken = new Set([...s.actors.values()].map(k => k.desk)); k = { desk: s.desks.findIndex((d, i) => !taken.has(i)), x: s.entry.x, y: s.entry.y, path: [], at: '', delay: s.fresh ? s.actors.size * .45 : 0, was: a.doing }; s.actors.set(a.id, k); }
     if (k.was !== a.doing) { k.was = a.doing; if (a.status === 'working') { k.say = a.doing; k.sayUntil = performance.now() / 1000 + 3.6; } }
-    k.a = a; a.shirt = teamColor(s.key); const want = a.status === 'done' || a.status === 'asleep' && k.socialUntil > Date.now() ? 'lounge' : 'desk'; if (k.at !== want) { k.at = want; go(s, k, want); }
+    k.a = a; a.shirt = teamColor(s.key); const want = k.lifeAction && canSocialize(a, s.lifeDemo) || a.status === 'done' ? 'lounge' : 'desk'; if (k.at !== want) { k.at = want; go(s, k, want); }
   }
   for (const [id, k] of s.actors) if (!ids.has(id) && k.at !== 'exit') { k.at = 'exit'; go(s, k, 'exit'); }
   s.fresh = false;
 }
-export function socialize(s, life) {
-  const conversation = life?.latest?.findLast(h => h.agent === 'gossip' && h.floor === s.key);
-  if (!conversation || s.conversation === conversation.id) return; s.conversation = conversation.id;
-  for (const l of conversation.lines) {
-    const k = s.actors.get(l.employee);
-    if (k && ['done', 'asleep'].includes(k.a.status) && !k.a.place?.ask) { k.socialUntil = conversation.at + 45000; if (k.at !== 'lounge') { k.at = 'lounge'; go(s, k, 'lounge'); } }
+export function socialize(s, world, t) {
+  s.lifeDemo = !!world?.demo;
+  const active = lifePlayback.active(s.key), plans = still.matches ? [] : socialPlans([...s.actors.values()], world?.life, s.lifeAge || 0, s.lifeDemo, active?.lines.map(l => l.employee) || []);
+  const ids = new Set(plans.map(p => p.id)), used = new Set([...s.actors.values()].filter(k => !ids.has(k.a.id) && k.at === 'lounge').map(k => k.spot)), slots = s.spots.map((_, i) => i).filter(i => !used.has(i));
+  for (const k of s.actors.values()) if (!ids.has(k.a.id)) k.lifeAction = null;
+  for (const [i, plan] of plans.entries()) {
+    const k = s.actors.get(plan.id), changed = k.lifeAction?.key !== plan.key; k.lifeAction = plan;
+    if (changed || k.at !== 'lounge') { k.at = 'lounge'; go(s, k, 'lounge', slots[i] ?? i % s.spots.length); }
+  }
+  s.lifeVisitors ||= new Map();
+  if (!world?.life?.enabled) { s.lifeVisitors.clear(); return; }
+  const visitors = specialistPlans(world, s.key, t), wanted = new Set(visitors.map(v => v.id));
+  for (const [id, k] of s.lifeVisitors) {
+    k.wanted = wanted.has(id);
+    if (!k.wanted && k.stage !== 'leaving') { k.path = k.route.slice(0, -1).reverse(); k.stage = 'leaving'; }
+  }
+  for (const plan of visitors) if (!s.lifeVisitors.has(plan.id)) {
+    const route = visitorRoute(s, plan.id, { width: V.W, height: V.H });
+    s.lifeVisitors.set(plan.id, { ...plan, x: s.entry.x, y: s.entry.y, dir: 'w', path: still.matches ? [] : route.slice(1), route, stage: 'arriving', wanted: true });
+    if (still.matches) Object.assign(s.lifeVisitors.get(plan.id), route.at(-1));
   }
 }
-function go(s, k, to) {
+function go(s, k, to, chosenSpot) {
   if (k.desk < 0) return; const d = s.desks[k.desk], path = []; if (Math.abs(k.x - d.sx) < 2 && Math.abs(k.y - d.sy) < 2) path.push({ x: d.sx, y: d.lane }); let end, lane;
   if (to === 'desk') { end = { x: d.sx, y: d.sy }; lane = d.lane; } else if (to === 'exit') { end = { ...s.entry }; lane = s.entry.y; }
-  else { const used = new Set([...s.actors.values()].filter(o => o !== k).map(o => o.spot)); k.spot = s.spots.findIndex((_, i) => !used.has(i)); if (k.spot < 0) k.spot = hash(k.a.id) % s.spots.length; const p = s.spots[k.spot]; end = { x: p[0], y: p[1] }; lane = p[1]; }
+  else { const used = new Set([...s.actors.values()].filter(o => o !== k).map(o => o.spot)); k.spot = chosenSpot ?? s.spots.findIndex((_, i) => !used.has(i)); if (k.spot < 0) k.spot = hash(k.a.id) % s.spots.length; const p = s.spots[k.spot]; end = { x: p[0], y: p[1] }; lane = p[1]; }
   if (to !== 'lounge') k.spot = -1; const y = path[0]?.y ?? k.y, aisle = to === 'lounge' || k.x < s.left + 4 ? s.left : s.right;
   if (Math.abs(y - lane) > 1) path.push({ x: aisle, y }, { x: aisle, y: lane }); path.push({ x: end.x, y: lane }, end); k.path = path; if (still.matches) { k.x = end.x; k.y = end.y; k.path = []; }
 }
@@ -119,6 +134,15 @@ function walk(k, dt, v) {
   while (left > 0 && k.path.length) { const p = k.path[0], dx = p.x - k.x, dy = p.y - k.y, d = Math.hypot(dx, dy); if (d > .5) k.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : dy < 0 ? 'n' : 's'; if (d <= left) { k.x = p.x; k.y = p.y; k.path.shift(); left -= d; } else { k.x += dx / d * left; k.y += dy / d * left; left = 0; } }
 }
 export function step(s, dt, t) {
+  s.lifeAge = (s.lifeAge || 0) + dt;
+  for (const [id, k] of s.lifeVisitors || []) {
+    walk(k, dt, 66);
+    if (k.path.length || still.matches) continue;
+    if (k.stage === 'arriving') { k.stage = 'visiting'; k.until = t + 10; }
+    else if (k.stage === 'visiting' && t > k.until) { k.path = k.route.slice(0, -1).reverse(); k.stage = 'leaving'; }
+    else if (k.stage === 'leaving') { if (!k.wanted) s.lifeVisitors.delete(id); else { k.stage = 'waiting'; k.until = t + 5; } }
+    else if (k.stage === 'waiting' && t > k.until) { k.path = k.route.slice(1); k.stage = 'arriving'; }
+  }
   for (const [id, k] of s.actors) { if (k.delay > 0) { k.delay -= dt; continue; } walk(k, dt, k.a?.boosted ? 120 : 78); if (k.at === 'exit' && !k.path.length) s.actors.delete(id); }
   if (still.matches) return; const b = s.boss, p = s.pet; walk(b, dt, b.at || b.duty ? 104 : 46); walk(p, dt, 26); const r = hash(s.key + Math.floor(t)), list = s.bossSpots;
   if (!b.path.length && (b.at || '') !== (b.duty || '')) { if (t > (b.stay || 0)) { b.path = way(s, b, b.duty || ''); b.at = b.duty || ''; b.stay = t + b.path.reduce((n, q, i) => n + Math.hypot(q.x - (i ? b.path[i - 1].x : b.x), q.y - (i ? b.path[i - 1].y : b.y)), 0) / 104 + 4; b.until = b.stay + 6; } }
@@ -231,7 +255,7 @@ export function drawFloor(s, p, t, S) {
   things.push([b.y, () => { if (seat) putPerson(M, b.job?.status === 'waiting' ? 'raise_front_' + wave(t) : 'typing_' + (still.matches ? 0 : Math.floor(t * 6) % 2), b.x, b.y - 6); else if (away && b.job?.status !== 'waiting' && b.at !== 'review') { shadow(b.x - 10, b.y - 1, 20, 6); putPerson(M, 'walking_back_0', b.x, b.y); } else drawPerson(M, b, t, 'standing'); }]); S.hits.push({ x: b.x - 15, y: b.y - 48, w: 30, h: 52, boss: true });
   S.after.push(() => { plate(b.job && !b.path.length && !hot ? 'Manager: ' + b.job.goal : 'Manager', b.x, b.y + (seat ? 40 : 7), b.job ? STATUS[b.job.status][1] : '#ffcf9a', hot, 150); if (hot) return; if (b.job && t >= b.sayUntil) return bubble(b.job, b.x, b.y - 46, t); if (p?.briefing) bubble({ status: 'thinking' }, b.x, b.y - 46, t); else if (t < b.sayUntil) plate(b.say, b.x, b.y - 54, '#fff1e0', false, 170); });
   if (people.length && !still.matches && !S.world?.life?.enabled) { const r = hash(s.key + Math.floor(t / 13)), q = people.filter(q => q.at === 'lounge' && !q.moving); if (q.length && t % 13 < 4) { const z = q[r % q.length]; S.after.push(() => { if (S.hover?.agent !== z.a.id) plate('Fiction: ' + BANTER[(r >>> 7) % BANTER.length], z.x, z.y - 60, '#fff1e0', false, 170); }); } }
-  lifeVisitors(s, S, things); drawPet(s, t, things, S); if (T) light(W / 2, w + 100, W * .5, '#ff8a3a', .5, T * .12);
+  lifeVisitors(s, S, things, t); drawPet(s, t, things, S); if (T) light(W / 2, w + 100, W * .5, '#ff8a3a', .5, T * .12);
   things.sort((a, b) => a[0] - b[0]).forEach(o => o[1]()); const e = k.day, amb = [152 + 98 * e, 138 + 112 * e, 160 + 88 * e].map((v, i) => Math.min(255, v * TH.amb[i])); if (S.party) party(t); shine(hex(amb), [[0, V.TOP + 3, W - 90, w - V.TOP - 15]]);
   for (const l of names) {
     const { a, q, d, sit } = l, on = S.hover?.agent === a.id || S.open === a.id, c = STATUS[a.status][1], low = sit && !d.face, up = a.status === 'waiting' && sit, top = q.y - (sit ? 44 : 48);
@@ -260,5 +284,5 @@ export function drawCeo(s, t, S) {
   const two = W < 560, n = two ? Math.ceil(DESK.length / 2) : DESK.length, gap = Math.min(96, (W - 24) / n), y0 = Math.min(H - (two ? 130 : 66), dy + 92), y = y0; if (W > 620) { add('plant', 20, H - 46); add('snack_shelf', W - 50, H - 58); add('plant_flower', W - 82, H - 44); add('printer', W - 40, w + 134); for (const [px, m] of [[c - 104, 0], [c + 76, 1]]) things.push([dy + 58, () => { shadow(px, dy + 57, 26); m ? flip(sprite('meeting_chair'), px, dy + 30) : put('meeting_chair', px, dy + 30); }]); light(c, y + 10, 190, warm, .45, .05); light(W - 50, H - 40, 70, warm); } DESK.forEach(([id, label, col], j) => { const i = two ? j % n : j, y = y0 + (two && j >= n ? 62 : 0), x = Math.round(c + (i - (n - 1) / 2) * gap - 17), hot = S.hover?.ceo === id, on = id === 'party' && S.party; things.push([y + 34, () => { shadow(x, y + 33, 34); rect(x - 1, y + 7, 36, 27, '#16121a'); rect(x, y + 8, 34, 25, '#4a4454'); rect(x, y + 8, 34, 3, '#6a6276'); rect(x + 3, y + 28, 28, 3, '#38333f'); const down = hot ? 1 : 0; rect(x + 5, y - 2 + down, 24, 13 - down, '#16121a'); rect(x + 6, y - 1 + down, 22, 10 - down, hex(ramp(col, hot || on ? 1 : -1))); rect(x + 6, y - 1 + down, 22, 3, hex(ramp(col, 4))); }]); light(x + 17, y + 4, hot || on ? 46 : 30, col, .72, hot ? .3 : .16); S.after.push(() => plate(label, x + 17, y + 43, hot ? '#fff1e0' : '#d8ccc0', hot, gap - 8)); S.hits.push({ x: x - 4, y: y - 6, w: 42, h: 58, ceo: id }); });
   const b = s.boss, M = { id: 'assistant', shirt: '#5a2f52', trousers: '#241c2c' }; things.push([b.y, () => drawPerson(M, b, t, 'standing')]); S.hits.push({ x: b.x - 15, y: b.y - 48, w: 30, h: 52, ceo: 'report', assistant: true }); S.after.push(() => { plate('Assistant', b.x, b.y + 7, '#ffcf9a', S.hover?.assistant); if (t < b.sayUntil) plate(b.say, b.x, b.y - 54, '#fff1e0', false, 180); });
   if (festive() && W > 620) { add('christmas_tree', 56, H - 78, Math.floor(t * 1.5) % frames('christmas_tree')); add('presents', 82, H - 46); light(68, H - 58, 54, '#ffd070', .72, .12); }
-  drawPet(s, t, things, S); things.sort((a, b) => a[0] - b[0]).forEach(o => o[1]()); if (S.party) party(t); const e = k.day; shine(hex([156 + 94 * e, 140 + 110 * e, 160 + 88 * e].map((v, i) => Math.min(255, v * TH.amb[i]))), [[0, V.TOP + 3, W - 90, w - V.TOP - 15]]); for (const f of S.after) f();
+  lifeVisitors(s, S, things, t); drawPet(s, t, things, S); things.sort((a, b) => a[0] - b[0]).forEach(o => o[1]()); if (S.party) party(t); const e = k.day; shine(hex([156 + 94 * e, 140 + 110 * e, 160 + 88 * e].map((v, i) => Math.min(255, v * TH.amb[i]))), [[0, V.TOP + 3, W - 90, w - V.TOP - 15]]); for (const f of S.after) f();
 }

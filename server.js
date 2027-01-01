@@ -18,10 +18,10 @@ const MIN = 60e3, ASLEEP = 10 * MIN, LEAVES = 60 * MIN;  // finished agents doze
 const PUBLIC = path.join(__dirname, 'public'), versionNow = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version; } catch { return ''; } }, VERSION = versionNow();
 
 let roots;
-if (flag('demo')) roots = [require('./demo').start(PORT)];
+if (flag('demo')) roots = [require('./demo').start(PORT, opts('demo-home')[0])];
 else roots = opts('dir').length ? opts('dir') : [process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')];
 // Approval requests (from the hook) and check-ins (from the Claude Desktop extension) land here.
-const HOME = flag('demo') ? path.join(roots[0], 'factory') : process.env.AGENT_FACTORY_HOME || path.join(os.homedir(), '.agent-factory');
+const HOME = flag('demo') ? opts('demo-home')[0] ? path.resolve(opts('demo-home')[0]) : path.join(roots[0], 'factory') : process.env.AGENT_FACTORY_HOME || path.join(os.homedir(), '.agent-factory');
 const projectRoots = roots.map(r => path.join(r, 'projects'));
 
 /* ---------- reading transcripts ---------- */
@@ -784,7 +784,7 @@ function scan() {
   // An allowlisted projection only: no task text, transcripts, code, paths, tool input or credentials.
   const byAgent = new Map(live.map(s => [s.id, s]));
   life.observe(out.projects.map(p => ({ key: p.key, name: p.name, ship: p.ship,
-    agents: p.agents.map(a => { const fail = byAgent.get(a.id)?.events.findLast(e => e.kind === 'tool' && e.state === 'fail'); return { id: a.id, sub: a.sub, boss: a.boss, role: a.role, status: a.status, since: a.since, tokens: a.tokens, tools: a.tools, model: a.model, failureSeq: fail?.n, failureAt: fail?.ts }; }),
+    agents: p.agents.map(a => { const fail = byAgent.get(a.id)?.events.findLast(e => e.kind === 'tool' && e.state === 'fail'); return { id: a.id, sub: a.sub, boss: a.boss, role: a.role, status: a.status, needsReview: !!a.place?.ask, since: a.since, tokens: a.tokens, tools: a.tools, model: a.model, failureSeq: fail?.n, failureAt: fail?.ts }; }),
     lifeTasks: team.board(p.key).tasks.map(t => ({ id: t.id, n: t.n, status: t.status, agent: t.agent, at: t.log?.at(-1)?.at || t.at })),
   })));
   life.tick(); out.life = life.summary();
@@ -862,7 +862,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`If the buttons are missing, open this link instead: ${home}`);
   store.init(HOME); desk.init(HOME, roots); staff.init(HOME); workspace.init(HOME); policy.init(HOME);
   const lifeState = store.get('factory-life', freshLife());
-  life = new FactoryLife({ state: lifeState, save: state => store.set('factory-life', state), changed: soon, nameOf: id => talk.nameOf(id) });
+  life = new FactoryLife({ demo: flag('demo'), state: lifeState, save: state => store.set('factory-life', state), changed: soon, nameOf: id => talk.nameOf(id) });
   team.init({ launch, busy: busyFloor, boost: p => ACTIONS.boost(p).catch(e => notice(e.message)), boostOf: k => boosts.get(k), unboost: (k, soft) => { // soft: the round that is running may finish, but no new one starts. Answers the agent still working, if any.
     const b = boosts.get(k); if (!b || b.state === 'ended') return '';
     if (soft && runner.active(b.id)) { b.state = 'ended'; b.why = 'The night was over.'; notice(`Boost on ${floorName(k)} ends after this round. The night was over.`); return b.id; }

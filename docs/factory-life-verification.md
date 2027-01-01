@@ -2,6 +2,16 @@
 
 Verified locally on Windows on 1 January 2027, using Node 22.16.0 and the user's RTX 3060 Laptop GPU (6144 MiB). Work is confined to `feature/ollama-factory-life`; `main` and the existing running factory were not modified.
 
+## Visible activity follow-up
+
+The original demo continuously marks fake engineering agents busy. The default engineering-priority guard consequently postponed automatic Factory Life forever. This is now a demo-only exception; real engineering work retains priority. Enabling or resuming an agent brings forward the next eligible generation, with individual cooldowns and the RAM guard still enforced.
+
+Office routines are now visible independently of inference: staff take short coffee breaks and enabled specialists walk through departments with role-specific props. Conversations use bounded playback that pauses behind menus, in background tabs and on other floors. A compact Watch button navigates to the activity and replays the latest conversation. Specialist visitors can display the latest report headline for their department.
+
+On the isolated preview at port 4759, all seven enabled switches, the selected IQ4_XS model and all 23 saved stories survived the restart. A subsequent automatic IQ4_XS request generated and saved a fresh three-person conversation in **29.7 seconds**, including **17.5 seconds loading**, with 582 prompt tokens and 115 output tokens. Browser inspection confirmed speech bubbles, readable captions, staff walking and specialist visitors. The existing factory at port 4747 continued returning HTTP 200; the remote `main` reference remained unchanged.
+
+The prompt no longer quotes recent character remarks as memory, and an otherwise valid conversation can retain two fresh speakers after removing one repeated line. The final `npm test` run passed **111 tests**, zero failures, followed by all smoke checks passing. The focused run passed **38 tests**, including playback timing and bounds, demo versus real-worker priority, activation timing, individual switches, approval precedence and partial repetition handling. Settings and history now persist across preview restarts with a dedicated `--demo-home` folder. This folder must be separate from real factory data because demo sample boards are seeded at startup.
+
 ## Automated and UI checks
 
 - `npm test`: **102 tests passed**, zero failures, followed by all smoke checks passing. This includes the existing engineering, review, deployment, task-board, night-shift, transcript and attachment regressions.

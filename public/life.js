@@ -1,7 +1,8 @@
 // Factory Life uses the existing panel, navigation and order key. Generated content is always text.
 import { order } from './orders.js';
-import { rect, text, plate, V, LINE, putPerson } from './art.js';
+import { rect, text, plate, V, LINE, putPerson, still } from './art.js';
 import { sayLocal, canSpeak } from './voice.js';
+import { lifePlayback, canSpeak as canEmployeeSpeak, specialistPlans } from './life-stage.js';
 const el = (tag, cls, ...children) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children.filter(x => x != null)); return e; };
 const stamp = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const mib = n => n == null ? 'unavailable' : (n / 1048576).toFixed(0) + ' MiB';
@@ -58,7 +59,7 @@ function conversation(h, goTo) {
   }
   const facts = el('details', '', el('summary', '', 'Observed facts behind this fiction'));
   facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.fact)) : [el('p', 'dim', 'Casual conversation. No project event is claimed.')]));
-  box.append(facts); return box;
+  box.append(button('Watch this conversation on the floor', () => { lifePlayback.replay(h); goTo(h.floor); }, () => {}), facts); return box;
 }
 function reportView(h, goTo) {
   const box = el('article', 'life-entry', el('div', 'life-meta', stamp(h.at) + ' · ' + h.label + ' · ' + h.model), el('h3', '', h.headline));
@@ -99,8 +100,11 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
     button('Refresh model list', async () => { await order('life_check'); delete keep.lifeForm; }, refresh));
   const activity = p.active ? `Local inference: ${p.active.agent}, started ${stamp(p.active.at)}` : cfg.paused ? 'Local inference is paused.' : !cfg.enabled ? 'Factory Life is off.' : d.deferred ? d.deferredReason : 'Local inference is idle.';
   const connection = p.state === 'connected' ? `Ollama connected · ${p.models.filter(m => m.local).length} local models` : p.state === 'checking' ? 'Checking Ollama…' : 'Ollama unavailable';
+  const watchFloor = d.profiles.find(p => !p.id.startsWith('manager:'))?.floor;
   const body = [el('p', 'lead', 'Office stories, powered by your local model.'),
     el('p', 'dim', 'Dialogue is fiction. Observed activity is listed separately. Culture never changes real tasks, permissions or engineering decisions.'),
+    button('Watch the staff on the factory floor', () => { const h = d.history.findLast(h => h.lines?.length && h.floor === watchFloor); if (h) lifePlayback.replay(h); goTo(watchFloor || '#ceo'); }, refresh, 'yes'),
+    el('p', 'dim', d.demo ? 'Demo: fictional staff take breaks and specialists visit departments. Fake engineering activity does not block automatic stories.' : 'Idle employees socialize; working employees keep their operational duties. Specialists follow fictional routines.'),
     controls, el('p', '', connection), p.error ? el('p', 'warn', p.error) : null,
     p.state === 'connected' && !p.selectedInstalled ? el('p', 'warn', 'The selected model is not installed locally. Select an installed model below. No cloud fallback is used.') : null,
     el('p', '', activity + ` Queue: ${p.queued}/4. Concurrency: ${p.concurrency}.`), d.error || p.metrics.error ? el('p', 'warn', d.error || p.metrics.error) : null,
@@ -156,15 +160,14 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
   }, refresh, 'bad'));
   return ['Factory Life', body, signature];
 }
-// Dialogue is sequenced by server timestamps, so reconnecting does not replay old conversations.
-export function lifeSpeech(s, S) {
-  const recent = S.world?.life?.latest || [], h = recent.findLast(h => h.agent === 'gossip' && h.floor === s.key);
-  if (!h?.lines?.length) return;
-  const elapsed = Date.now() - h.at, line = h.lines[Math.floor(elapsed / 11000)];
-  if (elapsed < 0 || !line) return;
-  const actor = s.actors.get(line.employee), manager = line.employee === 'manager:' + s.key;
-  const person = manager ? s.boss : actor;
-  if (!person || actor && (!['done', 'asleep'].includes(actor.a.status) || actor.a.place?.ask) || manager && s.boss.job) return;
+// Only visible floor time advances dialogue. Reading the menu cannot consume the conversation.
+export function lifeSpeech(s, S, dt) {
+  const spoken = lifePlayback.step(s.key, dt, S.lifeVisible, id => id === 'manager:' + s.key ? s.boss.job?.status !== 'waiting' : canEmployeeSpeak(s.actors.get(id)?.a));
+  if (!spoken) return;
+  const { line } = spoken, actor = s.actors.get(line.employee), person = line.employee === 'manager:' + s.key ? s.boss : actor;
+  if (!person) return;
+  const subtitle = document.getElementById('life-caption'); subtitle.hidden = false;
+  const words = 'Fiction · ' + line.name + ': ' + line.text; if (subtitle.textContent !== words) subtitle.textContent = words;
   const width = Math.min(245, V.W - 24), rows = []; let row = '';
   for (const word of line.text.split(/\s+/)) {
     const next = row ? row + ' ' + word : word;
@@ -178,14 +181,38 @@ export function lifeSpeech(s, S) {
   rect(Math.max(x - width / 2, Math.min(x + width / 2 - 3, person.x)), y + 1, 3, 5, '#7fe0d8');
 }
 export function lifeRadio(S) {
-  const h = S.world?.life?.latest?.findLast(h => h.agent === 'radio');
+  const h = S.world?.life?.agents?.radio && S.world?.life?.latest?.findLast(h => h.agent === 'radio');
   if (h) plate('Fictional Pixel FM · ' + h.headline, V.W / 2, V.H - 16, '#7fe0d8', false, V.W - 30);
 }
-export function lifeVisitors(s, S, things) {
-  const h = S.world?.life?.latest?.findLast(h => h.floor === s.key && ['auditor', 'hr', 'journalist', 'advocate'].includes(h.agent));
-  if (!h) return;
-  const label = { auditor: 'Auditor', hr: 'HR', journalist: 'Journalist', advocate: 'Advocate' }[h.agent], x = s.entry.x - 62, y = s.entry.y + 18;
-  things.push([y, () => putPerson({ id: 'life:' + h.agent, shirt: h.agent === 'auditor' ? '#4a4b58' : '#557e7a', tie: '#e6c77a' }, 'standing', x, y)]);
-  S.after.push(() => plate('Fictional ' + label, x, y + 8, '#7fe0d8', false, 128));
-  S.hits.push({ x: x - 15, y: y - 46, w: 30, h: 58, ceo: 'life' });
+export function lifeVisitors(s, S, things, t) {
+  if (!S.world?.life?.enabled) return;
+  for (const k of s.lifeVisitors?.values() || []) {
+    const report = S.world.life.latest?.findLast(h => h.agent === k.id && h.floor === s.key);
+    const { x, y } = k, pose = k.moving && !still.matches ? (k.dir === 'n' ? 'walking_back_' : 'walking_') + Math.floor(t * 9) % 8 : 'standing';
+    things.push([y, () => {
+      putPerson({ id: 'life:' + k.id, shirt: k.shirt, tie: '#e6c77a' }, pose, x, y, k.dir === 'w');
+      if (['paper', 'clipboard'].includes(k.prop)) { rect(x + 5, y - 24, 9, 12, '#251f2b'); rect(x + 6, y - 23, 7, 9, '#e8d9ba'); for (let j = 0; j < 3; j++) rect(x + 7, y - 21 + j * 2, 4, 1, '#71695c'); }
+      if (k.prop === 'headphones') { rect(x - 9, y - 39, 18, 2, '#17151f'); rect(x - 10, y - 38, 3, 10, '#7fe0d8'); rect(x + 7, y - 38, 3, 10, '#7fe0d8'); }
+      if (k.prop === 'flag') { rect(x + 10, y - 36, 1, 23, '#e7d2ab'); rect(x + 11, y - 36, 10, 7, '#c997e8'); }
+    }]);
+    S.after.push(() => { plate('Fiction · ' + k.short, x, y + 10, '#7fe0d8', false, 130); if (!k.moving && k.stage === 'visiting') plate(report?.headline || (k.prop === 'heart' ? '♥ How is everyone?' : k.activity), x, y - 56, '#e7d3a6', false, 175); });
+    S.hits.push({ x: x - 15, y: y - 47, w: 32, h: 62, lifeVisitor: k.short, ceo: 'life' });
+  }
+  for (const k of s.actors.values()) if (k.lifeAction && !k.moving && k.at === 'lounge') S.after.push(() => {
+    plate('Fiction · ' + k.lifeAction.action, k.x, k.y - 62, '#7fe0d8', false, 125);
+    if (!still.matches && Math.floor(t * 2 + k.spot) % 3) text(k.lifeAction.action === 'Catching up' ? '···' : '☕', k.x, k.y - 48, '#f2d5a5', { align: 'center', px: 14 });
+  });
+}
+export function lifeOverview(key, x, y, width, S, t) {
+  if (!S.world?.life?.enabled) return;
+  const visitors = specialistPlans(S.world, key, t);
+  if (!visitors.length && key === '#ceo') return;
+  visitors.slice(0, 2).forEach((v, i) => { const X = x + width - 25 - i * 27 + (still.matches ? 0 : Math.sin(t * .6 + i) * 18); putPerson({ id: 'life:' + v.id, shirt: v.shirt }, still.matches ? 'standing' : 'walking_' + Math.floor(t * 7) % 8, X, y + 76); });
+  text('Life · ' + (visitors[0]?.short || 'Office chatter'), x + 3, y + 9, '#7fe0d8', { px: 11, max: width - 8 });
+}
+export function watchLife(world, goTo) {
+  const h = world?.life?.latest?.findLast(h => h.lines?.length && world.projects.some(p => p.key === h.floor));
+  const floor = h?.floor || world?.projects.slice().sort((a, b) => b.agents.length - a.agents.length)[0]?.key;
+  if (h) lifePlayback.replay(h);
+  goTo(floor || '#ceo');
 }

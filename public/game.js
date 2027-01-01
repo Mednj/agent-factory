@@ -9,7 +9,8 @@ import { canOrder, onArmed, hello, order as send } from './orders.js';
 import { openLaptop, closeLaptop, laptopAgent, refreshLaptop } from './laptop.js';
 import { openPanel, closePanel, refreshPanel, hire, ago } from './panels.js';
 import { showIntro, refreshIntro, closeIntro } from './intro.js';
-import { lifeSpeech, lifeRadio } from './life.js';
+import { lifeSpeech, lifeRadio, lifeOverview, watchLife } from './life.js';
+import { lifePlayback } from './life-stage.js';
 export { STATUS };
 
 const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map();
@@ -52,6 +53,7 @@ function drawBuilding(t) {
       }
       if (p?.boss?.status) S.after.push(() => bubble(p.boss, fx + 36, base - 46, t)); if (staff(p).length > m) S.after.push(() => plate('+' + (staff(p).length - m), shaft - 20, y + 16, '#ece4da')); if (boosted) light(fx + fw / 2, base - 30, fw * .5, '#ff7a30', .4, .2 + (still.matches ? 0 : Math.sin(t * 6) * .06));
     }
+    S.after.push(() => lifeOverview(key, fx, y, fw, S, t));
     clear.push([fx + 2, Math.max(TOP, y + 8), fw - 4, 44]); rect(bx + 10, y + 11, 122, 80, '#16121a'); 
     S.after.push(() => {
       const L = LINE(), x = bx + 18, c = s => agents.filter(a => s.includes(a.status)).length, need = c(['waiting']), busy = c(['working', 'thinking']); rect(bx + 11, y + 12, 120, 78, hot ? '#54382a' : '#2d2229'); rect(bx + 11, y + 12, 120, 2, team);
@@ -68,14 +70,14 @@ function drawBuilding(t) {
 /* ---------- loop ---------- */
 function view(key, t, dt) {
   if (!key) return drawBuilding(t); const s = sceneOf(key), p = project(key); S.name = floorName(key); S.canHire = canOrder() && !!p?.path; S.open = laptopAgent();
-  if (key !== CEO) { sync(s, staff(p)); socialize(s, S.world?.life); post(s, p?.boss, t); } step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S); if (key !== CEO) lifeSpeech(s, S);
+  if (key !== CEO) { sync(s, staff(p)); post(s, p?.boss, t); } socialize(s, S.world, t); step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S); if (key !== CEO) lifeSpeech(s, S, dt);
 }
 const count = (l, ...s) => l.filter(a => s.includes(a.status)).length, everyone = () => world.projects.flatMap(p => p.agents);
 function greet() { const l = everyone(), n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return world.health?.limit ? 'We hit the usage limit' : n ? `${n} waiting for you` : b ? `${b} working right now` : 'All quiet. Click me'; }
 function brief(p) { const l = p?.agents || [], n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return n ? (n > 1 ? `${n} need your answer` : 'Someone needs your answer') : p?.ship?.ask ? p.ship.next ? 'A new version is ready' : 'Some work needs your permission' : b ? `${b} working right now` : 'Click me and ask me anything'; }
 let prev = now();
 function frame() {
-  requestAnimationFrame(frame); const t = now(), dt = Math.min(.1, t - prev); prev = t; g.setTransform(V.S, 0, 0, V.S, 0, 0); g.imageSmoothingEnabled = false; S.world = world; S.party = party; rect(0, 0, V.W, V.H, '#16121a'); if (!world) return;
+  requestAnimationFrame(frame); const t = now(), dt = Math.min(.1, t - prev); prev = t; g.setTransform(V.S, 0, 0, V.S, 0, 0); g.imageSmoothingEnabled = false; S.world = world; S.party = party; S.lifeVisible = !modal() && !document.hidden && !slide; $('life-caption').hidden = true; rect(0, 0, V.W, V.H, '#16121a'); if (!world) return;
   if (slide) { // both floors move together, like riding past them in the elevator
     slide.p += dt * 2.3; const p = Math.min(1, slide.p), e = p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2, h = V.H - V.TOP; S.hover = null;
     for (const [k, off] of [[slide.from, -slide.dir * e * h], [floorKey, slide.dir * (1 - e) * h]]) { S.hits = []; S.after = []; g.save(); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); g.translate(0, Math.round(off)); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); view(k, t, dt); g.restore(); }
@@ -127,7 +129,7 @@ addEventListener('keydown', e => {
 });
 export function neighbour(id, d) { const l = project(floorKey)?.agents || [], i = l.findIndex(a => a.id === id); if (l.length) goTo(floorKey, l[(i + d + l.length) % l.length].id); }
 export const leaveLaptop = () => goTo(floorKey);
-$('back').onclick = () => goTo(); $('up').onclick = () => hop_(-1); $('down').onclick = () => hop_(1); $('new').onclick = () => hire(floorKey); $('life').onclick = () => goTo(CEO, null, 'life');
+$('back').onclick = () => goTo(); $('up').onclick = () => hop_(-1); $('down').onclick = () => hop_(1); $('new').onclick = () => hire(floorKey); $('life').onclick = () => goTo(CEO, null, 'life'); $('life-watch').onclick = () => watchLife(world, goTo);
 $('alert').onclick = () => { for (const p of world.projects) for (const a of p.agents) if (a.status === 'waiting') return goTo(p.key, a.id); };
 $('full').onclick = () => world.access ? goTo(CEO, null, 'access') : goTo(floorKey, null, 'manager'); $('ship').onclick = () => { const l = world.projects.filter(p => p.ship?.ask); l.length === 1 ? goTo(l[0].key, null, l[0].ship.next ? 'manager' : 'manager:code') : goTo(floorKey, null, 'ship'); }; $('help').onclick = () => goTo(floorKey, null, 'help'); $('coins').onclick = () => goTo(floorKey, null, 'shop'); $('state').onclick = () => goTo(floorKey, null, 'link');
 /* ---------- updates ---------- */
@@ -142,12 +144,13 @@ function listen() { // compare with the last update: what deserves a sound?
 }
 function hud() {
   if (!world) return; const l = everyone(), need = count(l, 'waiting'), p = project(floorKey), busy = l => count(l, 'working', 'thinking'), list = all(), i = list.indexOf(floorKey), [c, s] = world.health?.limit ? ['#ff8674', 'Limit reached'] : linkState(world.health);
+  $('life-watch').hidden = !world.life?.enabled; $('life-watch').textContent = world.life?.busy ? 'Factory Life · writing a local story… · Watch' : 'Factory Life · coffee, colleagues & visitors · Watch';
   $('back').hidden = !floorKey; $('up').hidden = $('down').hidden = !floorKey; $('up').disabled = i <= 0; $('down').disabled = i >= list.length - 1; $('new').hidden = !(p?.path && canOrder() && (world.canRun || world.demo)); const sh = world.projects.filter(p => p.ship?.ask); $('ship').hidden = !sh.length; $('ship').textContent = sh.length === 1 ? sh[0].name + (sh[0].ship.next ? ': ready to deploy' : ': needs your permission') : sh.every(p => p.ship.next) ? sh.length + ' projects ready to deploy' : sh.length + ' projects need your permission'; $('alert').hidden = !need; $('alert').textContent = need === 1 ? '1 agent needs you' : need + ' agents need you'; $('state').textContent = s; $('state').style.setProperty('--c', c);
   const set = (a, b) => { const sm = document.createElement('small'); sm.textContent = b; $('title').replaceChildren(a, sm); }; p ? set(p.name, `${p.agents.length} here, ${busy(p.agents)} busy`) : floorKey === CEO ? set('CEO office', `${l.length} agent${l.length === 1 ? '' : 's'}, ${busy(l)} busy`) : set('Agent Factory' + (world.demo ? ' (demo)' : ''), `${l.length} agent${l.length === 1 ? '' : 's'}, ${busy(l)} busy`);
   const every = world.access, fl = p?.access; $('full').hidden = !(every || fl); $('full').textContent = every ? 'FULL ACCESS ON' : 'Full access here'; $('coins').hidden = world.coins == null; $('coins').textContent = `◉ ${world.coins || 0}`; document.title = (need ? `(${need}) ` : '') + (p ? p.name + ' · ' : '') + 'Agent Factory'; const em = $('empty'); em.hidden = world.projects.length > 0 || !!floorKey; if (!em.hidden) { em.innerHTML = '<h2></h2><p></p><p></p>'; const [h, a, b] = em.children; const gone = world.removed?.length; h.textContent = gone ? 'Every floor is removed' : 'No projects yet'; a.textContent = gone ? 'Bring one back from the CEO office, under New project.' : world.found ? 'Start Claude Code in any project folder and its floor will open here within a second.' : 'I can’t find Claude Code’s session folder on this computer.'; b.textContent = 'Watching: ' + world.watching.join(', '); }
 }
 onArmed(() => { hud(); refreshPanel(); }); hello();
 const es = new EventSource('/events');
-let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; setBosses(w.projects.flatMap(p => p.boss?.ids || [])); const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
+let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; lifePlayback.ingest(w.life); setBosses(w.projects.flatMap(p => p.boss?.ids || [])); const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
 es.onopen = hello; es.onerror = () => { $('title').textContent = 'Reconnecting to the factory…'; $('state').textContent = 'Factory not running'; $('state').style.setProperty('--c', '#ff8674'); };
 addEventListener('resize', resize); addEventListener('hashchange', route); resize(); route(); frame();

@@ -1,7 +1,7 @@
 // Fake sessions, written in the same format Claude Code uses, so the demo runs the real code path.
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
-exports.start = port => {
+exports.start = (port, dataHome) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-factory-demo-'));
   process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { } });
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0));
@@ -26,7 +26,7 @@ exports.start = port => {
     };
     a.user(prompt); return a;
   }
-  const home = path.join(root, 'factory'); fs.mkdirSync(path.join(home, 'approvals'), { recursive: true }); fs.mkdirSync(path.join(home, 'checkins'), { recursive: true });
+  const home = dataHome ? path.resolve(dataHome) : path.join(root, 'factory'); fs.mkdirSync(path.join(home, 'approvals'), { recursive: true }); fs.mkdirSync(path.join(home, 'checkins'), { recursive: true });
   // sample boards, reviews, trophies and themes, so every part of the demo has something in it
   const keyOf = p => { const d = path.join(os.homedir(), 'demo-projects', p); return Buffer.from(process.platform === 'win32' ? d.toLowerCase() : d).toString('base64url'); }, [shop, api, data, photo] = ['web-shop', 'api-gateway', 'data-pipeline', 'photo-sorter'].map(keyOf), T = Date.now(), H = 36e5, keep = (n, o) => fs.writeFileSync(path.join(home, n + '.json'), JSON.stringify(o));
   const task = (id, floor, status, text, o) => ({ id, floor, status, text, mode: 'acceptEdits', at: T, ...o });
