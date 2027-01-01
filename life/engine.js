@@ -132,10 +132,10 @@ class FactoryLife {
       const result = await this.provider.generate({ key: agent.id, messages: reportPrompt(agent, context), schema: reportSchema(facts, people) });
       if (revision !== this.revision || this.closed) return;
       const report = parseReport(result.text, facts, people);
-      grounded([{ text: report.headline }, ...report.paragraphs.map(text => ({ text })), ...report.interview], agent.id === 'auditor' ? [...events, { type: 'telemetry' }] : events);
+      grounded([{ text: report.headline }, ...report.paragraphs.map(text => ({ text })), ...report.interview], agent.advisory ? [...events, { type: 'advisory_context' }] : events);
       if (agent.id === 'auditor' && /\d|[%$€£]/.test([report.headline, ...report.paragraphs].join(' '))) throw new Error('Unverified numeric audit claims were skipped. Measured evidence is displayed separately.');
       if (this.state.history.slice(-20).some(h => h.agent === agent.id && h.headline?.toLowerCase() === report.headline.toLowerCase())) throw new Error('A repeated report was skipped.');
-      const entry = { id: crypto.randomUUID(), agent: agent.id, label: agent.label, fictional: true, advisory: agent.id === 'auditor', at: this.now(), floor, model: cfg.model, scenario, facts, ...report };
+      const entry = { id: crypto.randomUUID(), agent: agent.id, label: agent.label, fictional: true, advisory: !!agent.advisory, at: this.now(), floor, model: cfg.model, scenario, facts, ...report };
       if (agent.id === 'auditor') entry.fictionalFine = { amount: 2, unit: 'imaginary coffee credits', reason: 'Unlicensed seriousness in the break room' };
       this.state.history.push(entry); this.state.history = this.state.history.slice(-LIMITS.history); this.state.lastGenerated[agent.id] = this.now(); this.save(); return entry;
     } catch (e) { if (!e.cancelled && revision === this.revision) { this.lastError = e.message; this.changed(); } throw e; }

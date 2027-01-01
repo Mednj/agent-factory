@@ -46,3 +46,8 @@ test('HR interviews, welcomes, ceremonies and mediation are fictional scenarios 
   }
   const f = fixture(); f.life.configure({ agents: { hr: true } }); await assert.rejects(f.life.generate('hr', { manual: true, scenario: 'change-permissions' }), /supported fictional scenario/); assert.equal(f.calls.length, 0);
 });
+test('the advocate marks concerns speculative and cannot block engineering execution', async () => {
+  const f = fixture(); f.life.configure({ agents: { advocate: true } }); const before = JSON.stringify(f.projects);
+  const report = await f.life.generate('advocate', { manual: true }); assert.equal(report.advisory, true); assert.match(report.label, /Speculative/); assert.equal(JSON.stringify(f.projects), before);
+  assert.match(f.calls[0].messages[0].content, /not a verified finding/); assert.match(f.calls[0].messages[0].content, /not source code/);
+});
