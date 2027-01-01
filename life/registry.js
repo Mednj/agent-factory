@@ -26,7 +26,10 @@ function registry() {
       due: c => c.events.some(e => ['tool_failed', 'task_failed', 'task_check', 'waiting'].includes(e.type)) })
     .register({ id: 'gameMaster', name: 'Game Master', label: 'Fictional workplace event', cooldown: 2700, scenarios: ['competition', 'celebration', 'coffee_shortage', 'challenge', 'inspection', 'award', 'incident'],
       instruction: 'You are the gentle Game Master of a pixel factory. Announce ONLY the supplied fictional scenario, adapted to the supplied employees and department. It is an imaginary culture event: a friendly competition, celebration, coffee shortage, employee challenge, surprise inspection, imaginary award or funny office incident. Keep it brief and clearly pretend. It cannot consume real resources, set real deadlines, interrupt work, change tasks or impose real penalties. Never invent real project outcomes.',
-      due: c => c.idle && c.telemetry?.sessions > 0 });
+      due: c => c.idle && c.telemetry?.sessions > 0 })
+    .register({ id: 'radio', name: 'Factory Radio', label: 'Fictional radio bulletin', cooldown: 600,
+      instruction: 'You are the lively announcer on Pixel FM. Give one short, humorous headline and one short announcement about supplied milestones or employee culture. Describe only supplied factual activity; any workplace incident must be explicitly imaginary. When there is no milestone, talk only about coffee, plants or pixel art. Do not invent bugs, successful tests, deliveries or real decisions. No music, jingles or audio instructions; this is text commentary.',
+      due: c => c.events.some(e => ['task_done', 'task_check', 'tests_passed', 'arrival'].includes(e.type)) || c.idle });
 }
 const text = { type: 'string', minLength: 1, maxLength: 240 };
 function reportSchema(facts, people) {

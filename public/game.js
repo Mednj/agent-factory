@@ -9,7 +9,7 @@ import { canOrder, onArmed, hello, order as send } from './orders.js';
 import { openLaptop, closeLaptop, laptopAgent, refreshLaptop } from './laptop.js';
 import { openPanel, closePanel, refreshPanel, hire, ago } from './panels.js';
 import { showIntro, refreshIntro, closeIntro } from './intro.js';
-import { lifeSpeech } from './life.js';
+import { lifeSpeech, lifeRadio } from './life.js';
 export { STATUS };
 
 const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map();
@@ -81,7 +81,7 @@ function frame() {
     for (const [k, off] of [[slide.from, -slide.dir * e * h], [floorKey, slide.dir * (1 - e) * h]]) { S.hits = []; S.after = []; g.save(); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); g.translate(0, Math.round(off)); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); view(k, t, dt); g.restore(); }
     rect(0, V.TOP + Math.round(slide.dir > 0 ? (1 - e) * h : e * h) - 3, V.W, 6, '#16121a'); if (p >= 1) slide = null;
   } else { S.hits = []; S.after = []; view(floorKey, t, dt); if (mouse && !modal()) point(false); }
-  if (siren > t) { g.globalAlpha = still.matches ? .15 : .1 + Math.abs(Math.sin(t * 6)) * .22; rect(0, V.TOP, V.W, V.H, '#ff2a18'); g.globalAlpha = 1; } if ((party || cheer > t) && !still.matches) confetti(t); if (fade > 0) { g.globalAlpha = Math.min(1, fade); rect(0, 0, V.W, V.H, '#16121a'); g.globalAlpha = 1; fade -= dt * 4; }
+  lifeRadio(S); if (siren > t) { g.globalAlpha = still.matches ? .15 : .1 + Math.abs(Math.sin(t * 6)) * .22; rect(0, V.TOP, V.W, V.H, '#ff2a18'); g.globalAlpha = 1; } if ((party || cheer > t) && !still.matches) confetti(t); if (fade > 0) { g.globalAlpha = Math.min(1, fade); rect(0, 0, V.W, V.H, '#16121a'); g.globalAlpha = 1; fade -= dt * 4; }
 }
 /* ---------- where you are ---------- */
 function route() { // the address remembers where you are, so Back works

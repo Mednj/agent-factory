@@ -1,6 +1,7 @@
 // Factory Life uses the existing panel, navigation and order key. Generated content is always text.
 import { order } from './orders.js';
 import { rect, text, plate, V } from './art.js';
+import { sayLocal, canSpeak } from './voice.js';
 const el = (tag, cls, ...children) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children.filter(x => x != null)); return e; };
 const stamp = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const mib = n => n == null ? 'unavailable' : (n / 1048576).toFixed(0) + ' MiB';
@@ -65,6 +66,9 @@ function reportView(h, goTo) {
   if (h.advisory) box.append(el('p', 'dim', 'Speculative advice only. This report cannot change workflows, settings or permissions.'));
   if (h.fictionalFine) box.append(el('p', 'dim', `Fictional fine: ${h.fictionalFine.amount} ${h.fictionalFine.unit}. ${h.fictionalFine.reason}. No real payment or penalty.`));
   if (h.fictionalEvent) box.append(el('p', 'dim', 'Fictional event: ' + h.fictionalEvent.label + '. Real work continues normally.'));
+  if (h.agent === 'radio' && canSpeak) box.append(button('Read with a local voice', () => {
+    if (!sayLocal('Fictional Factory Radio. ' + h.headline + '. ' + h.paragraphs.join(' '))) throw new Error('No matching local system voice is available. The radio remains text-only.');
+  }, () => {}));
   for (const q of h.interview || []) box.append(el('p', '', `Fictional interview · ${q.name}: “${q.text}”`));
   const facts = el('details', '', el('summary', '', 'Observed evidence (separate from commentary)'));
   facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.ref + ': ' + f.fact)) : [el('p', 'dim', 'No real milestone is claimed.')])); box.append(facts); return box;
@@ -155,4 +159,8 @@ export function lifeSpeech(s, S) {
   plate('Fiction · ' + line.name, x, y - 15, '#7fe0d8', false, 190);
   plate(line.text, x, y, '#fff1e0', true, Math.min(290, V.W - 20));
   rect(person.x - 1, y + 9, 3, 5, '#7fe0d8');
+}
+export function lifeRadio(S) {
+  const h = S.world?.life?.latest?.findLast(h => h.agent === 'radio');
+  if (h) plate('Fictional Pixel FM · ' + h.headline, V.W / 2, V.H - 16, '#7fe0d8', false, V.W - 30);
 }

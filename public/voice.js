@@ -12,8 +12,10 @@ export function listen({ text, done, long }) { // text(words, final) while you s
   r.onend = () => { on = null; duck(false); done(all.trim(), all.trim() ? '' : bad); }; try { r.start(); } catch { on = null; duck(false); done('', 'Voice couldn’t start.'); } return () => r.stop();
 }
 const FR = /\b(le|la|les|des|une|est|pour|dans|que|qui|avec|sur|pas|vous|je|et)\b/gi, EN = /\b(the|is|and|for|with|this|that|to|of|in|you|are)\b/gi;
-export function say(s, then) {
-  if (!canSpeak) return; hush(); s = plain(s).slice(0, 4000); const l = (s.match(FR) || []).length > (s.match(EN) || []).length ? 'fr' : 'en', v = speechSynthesis.getVoices().filter(v => v.lang.startsWith(l)), voice = v.find(v => /natural|google/i.test(v.name)) || v[0], parts = s.match(/[^.!?\n]+[.!?\n]*/g) || []; // short pieces: long ones get cut off in Chrome
-  if (!parts.length) return then?.(); duck(true); parts.forEach((p, i) => { const u = new SpeechSynthesisUtterance(p.trim()); u.lang = voice?.lang || l; if (voice) u.voice = voice; u.rate = 1.05; if (i === parts.length - 1) u.onend = u.onerror = () => { duck(false); then?.(); }; speechSynthesis.speak(u); });
+export function say(s, then, { localOnly = false } = {}) {
+  if (!canSpeak) return false; hush(); s = plain(s).slice(0, 4000); const l = (s.match(FR) || []).length > (s.match(EN) || []).length ? 'fr' : 'en', v = speechSynthesis.getVoices().filter(v => v.lang.startsWith(l) && (!localOnly || v.localService === true)), voice = v.find(v => /natural|google/i.test(v.name)) || v[0], parts = s.match(/[^.!?\n]+[.!?\n]*/g) || []; // short pieces: long ones get cut off in Chrome
+  if (localOnly && !voice) return false;
+  if (!parts.length) return then?.(); duck(true); parts.forEach((p, i) => { const u = new SpeechSynthesisUtterance(p.trim()); u.lang = voice?.lang || l; if (voice) u.voice = voice; u.rate = 1.05; if (i === parts.length - 1) u.onend = u.onerror = () => { duck(false); then?.(); }; speechSynthesis.speak(u); }); return true;
 }
+export const sayLocal = s => say(s, undefined, { localOnly: true });
 export const speaking = () => canSpeak && speechSynthesis.speaking, hush = () => { if (speaking()) { speechSynthesis.cancel(); duck(false); } };

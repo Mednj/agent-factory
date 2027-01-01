@@ -57,3 +57,7 @@ test('Game Master events are typed, contextual and simulation-only', async () =>
     const h = await f.life.generate('gameMaster', { manual: true, scenario }); assert.equal(h.fictionalEvent.type, scenario); assert.equal(h.fictionalEvent.fictional, true); assert.equal(JSON.stringify(f.projects), before);
   }
 });
+test('radio announces supplied activity through the shared local provider', async () => {
+  const f = fixture(); f.life.configure({ agents: { radio: true } }); const report = await f.life.generate('radio', { manual: true });
+  assert.equal(report.agent, 'radio'); assert.equal(report.fictional, true); assert.equal(f.calls[0].key, 'radio'); assert.match(f.calls[0].messages[0].content, /No music/);
+});
