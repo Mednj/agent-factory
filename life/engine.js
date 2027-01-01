@@ -137,6 +137,7 @@ class FactoryLife {
       if (this.state.history.slice(-20).some(h => h.agent === agent.id && h.headline?.toLowerCase() === report.headline.toLowerCase())) throw new Error('A repeated report was skipped.');
       const entry = { id: crypto.randomUUID(), agent: agent.id, label: agent.label, fictional: true, advisory: !!agent.advisory, at: this.now(), floor, model: cfg.model, scenario, facts, ...report };
       if (agent.id === 'auditor') entry.fictionalFine = { amount: 2, unit: 'imaginary coffee credits', reason: 'Unlicensed seriousness in the break room' };
+      if (agent.id === 'gameMaster') entry.fictionalEvent = { type: scenario, label: scenario.replaceAll('_', ' '), fictional: true };
       this.state.history.push(entry); this.state.history = this.state.history.slice(-LIMITS.history); this.state.lastGenerated[agent.id] = this.now(); this.save(); return entry;
     } catch (e) { if (!e.cancelled && revision === this.revision) { this.lastError = e.message; this.changed(); } throw e; }
     finally { this.inflight.delete(agent.id); this.nextAt = this.now() + cfg.frequency * 1000; this.changed(); }
@@ -146,7 +147,7 @@ class FactoryLife {
     const now = this.now(), cfg = this.state.settings;
     if (this.closed || !cfg.enabled || cfg.paused || this.inflight.size || now < this.nextAt || this.busy && cfg.yieldWhileBusy) return;
     const idle = now - Math.max(this.lastActivity, this.lastIdle) >= cfg.idleFrequency * 1000;
-    const due = [...this.registry.entries.values()].filter(a => cfg.agents[a.id] && now - (this.state.lastGenerated[a.id] || 0) >= Math.max(a.cooldown, cfg.frequency) * 1000 && a.due({ events: a.id === 'gossip' ? this.pending : this.eventsFor(a.id), idle, telemetry: this.telemetry }));
+    const due = [...this.registry.entries.values()].filter(a => cfg.agents[a.id] && now - (this.state.lastGenerated[a.id] || 0) >= Math.max(a.cooldown, cfg.frequency) * 1000 && a.due({ events: a.id === 'gossip' ? this.pending : this.eventsFor(a.id), idle: a.id === 'gossip' ? idle : now - this.lastActivity >= cfg.idleFrequency * 1000, telemetry: this.telemetry }));
     due.sort((a, b) => (this.state.lastGenerated[a.id] || 0) - (this.state.lastGenerated[b.id] || 0));
     if (!due.length) return;
     this.nextAt = now + cfg.frequency * 1000;

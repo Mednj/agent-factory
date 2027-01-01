@@ -23,7 +23,10 @@ function registry() {
       due: c => c.events.some(e => ['arrival', 'task_done', 'tests_passed'].includes(e.type)) })
     .register({ id: 'advocate', name: "Devil’s Advocate", label: 'Speculative advisory · requires human assessment', cooldown: 1800, advisory: true,
       instruction: 'You are the constructive Devil’s Advocate. Challenge unnecessary complexity and assumptions, suggest a simpler alternative and a way to check it. You only see activity metadata, not source code, task text or actual engineering decisions. Explicitly label every concern as speculative, not a verified finding. Use conditional language. When evidence is insufficient, say so. Never claim a real design flaw, stop execution, block a delivery or change a decision. Your suggestions are optional for the CEO.',
-      due: c => c.events.some(e => ['tool_failed', 'task_failed', 'task_check', 'waiting'].includes(e.type)) });
+      due: c => c.events.some(e => ['tool_failed', 'task_failed', 'task_check', 'waiting'].includes(e.type)) })
+    .register({ id: 'gameMaster', name: 'Game Master', label: 'Fictional workplace event', cooldown: 2700, scenarios: ['competition', 'celebration', 'coffee_shortage', 'challenge', 'inspection', 'award', 'incident'],
+      instruction: 'You are the gentle Game Master of a pixel factory. Announce ONLY the supplied fictional scenario, adapted to the supplied employees and department. It is an imaginary culture event: a friendly competition, celebration, coffee shortage, employee challenge, surprise inspection, imaginary award or funny office incident. Keep it brief and clearly pretend. It cannot consume real resources, set real deadlines, interrupt work, change tasks or impose real penalties. Never invent real project outcomes.',
+      due: c => c.idle && c.telemetry?.sessions > 0 });
 }
 const text = { type: 'string', minLength: 1, maxLength: 240 };
 function reportSchema(facts, people) {

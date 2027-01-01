@@ -5,7 +5,7 @@ const DEFAULTS = Object.freeze({
   enabled: false, paused: false, endpoint: 'http://localhost:11434', model: PREFERRED_MODEL,
   contextSize: 4096, outputLength: 384, temperature: 0.7, keepAlive: 60, timeout: 120,
   frequency: 180, idleFrequency: 600, humor: 0.7, yieldWhileBusy: true,
-  agents: Object.freeze({ gossip: true, journalist: false, auditor: false, hr: false, advocate: false }),
+  agents: Object.freeze({ gossip: true, journalist: false, auditor: false, hr: false, advocate: false, gameMaster: false }),
 });
 function endpoint(value) {
   let u;

@@ -64,6 +64,7 @@ function reportView(h, goTo) {
   box.append(...(h.paragraphs || []).map(p => el('p', '', p)));
   if (h.advisory) box.append(el('p', 'dim', 'Speculative advice only. This report cannot change workflows, settings or permissions.'));
   if (h.fictionalFine) box.append(el('p', 'dim', `Fictional fine: ${h.fictionalFine.amount} ${h.fictionalFine.unit}. ${h.fictionalFine.reason}. No real payment or penalty.`));
+  if (h.fictionalEvent) box.append(el('p', 'dim', 'Fictional event: ' + h.fictionalEvent.label + '. Real work continues normally.'));
   for (const q of h.interview || []) box.append(el('p', '', `Fictional interview · ${q.name}: “${q.text}”`));
   const facts = el('details', '', el('summary', '', 'Observed evidence (separate from commentary)'));
   facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.ref + ': ' + f.fact)) : [el('p', 'dim', 'No real milestone is claimed.')])); box.append(facts); return box;

@@ -51,3 +51,9 @@ test('the advocate marks concerns speculative and cannot block engineering execu
   const report = await f.life.generate('advocate', { manual: true }); assert.equal(report.advisory, true); assert.match(report.label, /Speculative/); assert.equal(JSON.stringify(f.projects), before);
   assert.match(f.calls[0].messages[0].content, /not a verified finding/); assert.match(f.calls[0].messages[0].content, /not source code/);
 });
+test('Game Master events are typed, contextual and simulation-only', async () => {
+  for (const scenario of registry().get('gameMaster').scenarios) {
+    const f = fixture(); f.life.configure({ agents: { gameMaster: true } }); const before = JSON.stringify(f.projects);
+    const h = await f.life.generate('gameMaster', { manual: true, scenario }); assert.equal(h.fictionalEvent.type, scenario); assert.equal(h.fictionalEvent.fictional, true); assert.equal(JSON.stringify(f.projects), before);
+  }
+});
