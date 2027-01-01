@@ -1,20 +1,42 @@
 # Factory Life
 
-Factory Life adds fictional culture to the existing pixel factory, using only a locally installed Ollama model. Open **Factory Life** in the top bar (also available in Search). It starts **disabled**. Enable it and choose a discovered model; the preferred default is `hf.co/Qtensor/Qwen3.5-9B-qtensor-GGUF:IQ4_XS`. The existing IQ3_XS variant and other installed local models use the same provider. No models are downloaded automatically.
+Factory Life adds fictional culture to the existing pixel factory, using only a locally installed Ollama model. Open **Factory Life** in the top bar, the CEO office, or Search. It starts **disabled**. Enable it and choose a discovered model; the preferred default is `hf.co/Qtensor/Qwen3.5-9B-qtensor-GGUF:IQ4_XS`. The existing IQ3_XS variant and other installed local models use the same provider. No models are downloaded automatically. The main branch and any separately running installation are unaffected by this experimental branch.
 
 ## Office Gossip
 
-Employees and their floor manager exchange short fictional conversations about observed activity, or coffee during quiet periods. Speech in the factory is labelled **Fiction**. Conversation history shows the observed facts separately. Click an employee, then **Personality & office interactions**, to read their persistent character card and recent interactions.
+Employees and their floor manager exchange short fictional conversations about observed activity, or coffee during quiet periods. Speech in the factory is labelled **Fiction**. Idle employees can walk to the existing lounge; working agents stay at their desks and approval indicators take priority. Conversation history shows the observed facts separately. Click an employee, then **Personality & office interactions**, to read their persistent character card and recent interactions.
 
 The observer uses status transitions, board-task state, tool failure counters and combined-test readiness. A stopped agent is only a stopped turn, not proof of completion or delivery. Initial observations seed a baseline instead of replaying old activity. No task text, transcript, tool input/output, source file, path, environment variable or credential is sent to creative prompts. Department labels are filtered; roles are mapped to a small vocabulary. Generated dialogue and compact personality memories are fictional.
 
 ## Local controls and limits
 
-**Factory Journalist** edits a small newspaper from observed milestones, with fictional headlines and interviews. Enable it independently in the creative-agent cards. Its automatic cooldown is 30 minutes. Use the history filter to read its newspapers. Other specialists can be added to `life/registry.js`; all use the same validated, bounded report format and provider.
+Every specialist is independently switchable. Only Office Gossip is selected by default; the others start off. Manual **Generate now** can run a selected specialist immediately. The history filter separates conversations, newspapers, reports and radio. Specialists use a common bounded report format with validated evidence refs and interview speakers.
 
-- Global enable, pause and Office Gossip switches are independent. Pausing/disabling cancels active and queued requests. Reset discards in-flight results as well as history; it retains character traits and settings.
-- Automatic generation waits while engineering agents are working by default. Manual generation is an explicit exception. It never waits inside the engineering execution path.
-- One inference at a time, at most four queued requests, 24 pending observations, 100 conversations, 100 factual events, 512 deduplication keys and 256 character profiles. Each character has a short memory, not a growing transcript.
+| Creative agent | Automatic trigger / minimum cooldown | Output |
+|---|---|---|
+| Office Gossip | Observed activity or quiet periods / 3 min | Brief fictional employee conversations |
+| Factory Journalist | Board milestones or combined-test readiness / 30 min | The Daily Pixel, with fictional commentary and interviews |
+| Surprise Auditor | Failed attempts or high recorded output / 60 min | Speculative efficiency advice, measured evidence, imaginary coffee fines |
+| HR Manager | Newly observed colleagues or milestones / 45 min | Welcome, interview, ceremony or fictional mediation |
+| Devil’s Advocate | Failed attempts, waiting or review / 30 min | Conditional concerns and alternatives, explicitly unverified |
+| Game Master | Quiet periods / 45 min | Competition, celebration, coffee shortage, challenge, inspection, award or incident |
+| Factory Radio | Milestones, arrivals or quiet periods / 10 min | Pixel FM text bulletin; optional explicit playback using a local system voice |
+
+The auditor knows only cumulative **written output tokens**, tool-step counts and model families for visible sessions. Input/cache tokens, billing, historical sessions and task complexity are unavailable. It cannot verify unnecessary expense or model suitability. Numbers in audit prose must come from supplied evidence; invented percentages and currency claims are rejected. The Advocate sees activity metadata, not actual code or design decisions, so it cannot make a code-review finding. Neither can start, stop, reconfigure or block any real job.
+
+Radio is text-only by default. **Read with a local voice** reuses the app's speech controls but requires a browser voice with `localService: true`. It refuses remote voices, and never starts playback automatically or requests a microphone.
+
+## Persistent fictional culture
+
+Character traits, favorite topics and communication styles influence prompts. Short remarks form compact memories; relationships develop into friendships or friendly rivalries. Conversations grant culture XP, observed board milestones grant fictional ribbons and reputation, and participation can slightly develop confidence or sociability. Titles such as Coffee Scholar are purely fictional. Satisfaction is a simulation score, not a real employee assessment.
+
+HR's **ceremony** selects the employee of the month from simulation participation, at most once per calendar month. Game Master's **competition** starts a 15-minute culture-points cup between known departments. Deterministic code scores observed milestones, resolves ties and records an imaginary cup; the model cannot choose operational effects or issue work. All these points, awards and titles are independent of `team.js`'s existing project experience and coins.
+
+Each profile holds at most 12 relationships and eight awards. Culture stores at most 100 department records, 40 fictional events, 12 competitions and 12 monthly awards. Reset clears those records, conversations and pending generations, and resets culture XP and relationships while retaining current personality traits and settings.
+
+- Global enable, inference pause and individual agent switches are independent. Pausing/disabling cancels active and queued requests. Disable freezes culture scoring; pausing inference still allows deterministic culture updates. Reset discards in-flight results as well as history.
+- Automatic generation waits while engineering agents work by default, and whenever available system RAM is below 1 GiB. Manual generation is an explicit exception. It never waits inside the engineering execution path. The RAM check is sampled, not a hard memory cap.
+- One inference at a time, at most four queued requests, 24 pending observations, 100 total stories/reports, 100 factual events, 512 deduplication keys and 256 character profiles. Each character has a short memory, not a growing transcript. Automatic prompts discard observations older than an hour. Per-agent cooldowns also apply to failed attempts so one failing specialist cannot starve the others.
 - Defaults: 4096 context tokens, 384 maximum output tokens, temperature 0.7, four CPU threads, 60-second model keep-alive, 120-second request timeout, 180-second generation cooldown and 600-second idle-chat interval. Configure these under **Local model and frequency settings**.
 - `/api/tags` discovers models and `/api/ps` reports loaded models every 30 seconds. Those checks do not load a model. Inference uses `/api/chat`, structured JSON and `think: false`; models unable to honor that API report an error. Bad or repetitive output is skipped, without paid retries.
 - Addresses must be HTTP loopback. Missing models, cloud model tags and models reporting `remote_host`/`remote_model` are refused. There is no cloud provider, automatic fallback, tool calling, model pull, or workflow execution capability in this subsystem.
@@ -24,8 +46,10 @@ The panel shows actual request latency, input/output token counts, load time and
 
 ## Architecture and isolation
 
-`life/ollama.js` owns HTTP, discovery, timeouts, cancellation, queueing and model residency. `life/observer.js` creates factual events from an allowlisted server projection. `life/personalities.js` builds deterministic character profiles. `life/engine.js` validates outputs, schedules gossip and bounds persistence. `public/life.js` uses the existing panel and pixel plates. Settings and state live in `factory-life.json` within the normal factory data folder; the demo uses its own temporary data folder.
+`life/ollama.js` owns HTTP, discovery, timeouts, cancellation, queueing and model residency. `life/observer.js` creates factual events from an allowlisted server projection. `life/personalities.js` builds deterministic character profiles. `life/registry.js` defines each specialist, structured reports and evidence refs. `life/telemetry.js` limits the auditor to known counters. `life/culture.js` contains deterministic fictional mechanics. `life/engine.js` observes, schedules, dispatches validated simulation results and bounds persistence. `public/life.js` uses the existing panel, pixel plates and character sprites. Settings and versioned state live in `factory-life.json` within the normal factory data folder; the demo uses its own temporary data folder. Older gossip-only state is upgraded on load.
 
 The simulation has no callbacks to the operational runner, boards, permissions, git or deployment. Its only output is simulation state. All mutations use the existing order-key and same-origin checks. Fiction never enters operational conversations or task boards.
 
-Run `node --test test/unit/ollama.test.js test/unit/life.test.js test/unit/life-api.test.js` for isolated HTTP mocks, cancellation and reset races, factual transitions, bounded memory, settings persistence, prompt filtering and operational isolation. `npm test` includes those checks plus the existing regression suite. Live model quality and hardware usage require an explicit local run; mocks cannot verify them.
+Run `node --test test/unit/ollama.test.js test/unit/life.test.js test/unit/life-api.test.js test/unit/creative.test.js test/unit/culture.test.js test/unit/local-voice.test.js` for isolated HTTP mocks, cancellation and reset races, factual transitions, bounded memory, persistence, prompt filtering, specialist behavior, monthly award deduplication, competition scoring, local-only voices and operational isolation. `npm test` includes those checks plus the existing regression suite. See [local verification and hardware measurements](factory-life-verification.md) for what was actually tested; mocks cannot verify model quality or hardware limits.
+
+To add a specialist, register its metadata, trigger and short instruction in `life/registry.js`, add its default switch in `life/settings.js`, and test its schema and isolation. New model prose must not be interpreted as actions. If it needs a culture effect, add a deterministic, explicitly typed effect in `life/culture.js` rather than accepting model-selected commands.

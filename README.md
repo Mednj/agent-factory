@@ -10,7 +10,7 @@ You see at a glance who is working, who is thinking, who needs you and who is do
 
 ## What it shows
 
-**Experimental Factory Life:** local Ollama-powered office gossip, persistent employee personalities and a CEO control panel. Open **Factory Life** in the top bar to enable it. Fiction stays separate from real work. See [settings, architecture and limits](docs/factory-life.md).
+**Experimental Factory Life:** local Ollama-powered office gossip, newspapers, surprise audits, HR ceremonies, a Devil's Advocate, fictional events and Pixel FM. Employees develop persistent personalities, relationships and culture awards. Open **Factory Life** in the top bar or CEO office to enable it; fiction stays separate from real work. See [settings, architecture and limits](docs/factory-life.md).
 
 | Question | Answer in the factory |
 |---|---|
