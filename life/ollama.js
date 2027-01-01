@@ -19,7 +19,11 @@ function request(base, route, body, { signal, timeout = 5000, max = 256 * 1024 }
         let data;
         try { data = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { return finish(new Error('Ollama returned invalid JSON.')); }
         // Never follow a redirect, download a model, or retry on a different provider.
-        if (res.statusCode < 200 || res.statusCode >= 300 || data.error) return finish(new Error(`Ollama ${res.statusCode}: ${String(data.error || 'request refused').slice(0, 240)}`));
+        if (res.statusCode < 200 || res.statusCode >= 300 || data.error) {
+          const detail = String(data.error || 'request refused');
+          const message = /cuda|out of memory|requires more system memory/i.test(detail) ? 'The local model runner reported a CUDA or memory error. Free GPU/RAM, or select a smaller local model or context in Factory Life settings.' : detail.slice(0, 240);
+          return finish(new Error(`Ollama ${res.statusCode}: ${message}`));
+        }
         finish(null, data);
       });
     });
@@ -49,7 +53,7 @@ class Ollama {
     const moved = next.endpoint !== this.config.endpoint || next.model !== this.config.model;
     this.config = next;
     if (moved) { this.probeController?.abort(); this.connection = { state: 'checking', error: '', checkedAt: 0, models: [], running: [] }; this.verified.clear(); this.nextProbe = 0; }
-    if (!next.enabled || next.paused || moved) this.release = true;
+    if (!next.enabled || next.paused || moved) this.release = !!this.owned;
     this.changed(); this.pump();
   }
   async check() {

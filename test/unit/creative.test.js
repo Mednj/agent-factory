@@ -30,12 +30,22 @@ test('specialist auto scheduling honors its switch, evidence trigger and cooldow
 });
 test('auditor cites measured counters, cannot invent savings and has no operational write surface', async () => {
   const f = fixture(); f.projects[0].agents[0] = { ...f.projects[0].agents[0], tokens: 15000, tools: 30, model: 'claude-opus-4' }; f.life.observe(f.projects); f.life.configure({ agents: { auditor: true } });
+  f.provider.generate = async o => { f.calls.push(o); return { text: JSON.stringify({ ...output, interview: [] }) }; };
   const before = JSON.stringify(f.projects), report = await f.life.generate('auditor', { manual: true });
   assert.equal(report.advisory, true); assert.equal(report.fictionalFine.unit, 'imaginary coffee credits');
   assert.ok(report.facts.some(f => /15000 written output tokens/.test(f.fact))); assert.ok(report.facts.some(f => /necessity|suitability/.test(f.fact))); assert.equal(JSON.stringify(f.projects), before);
   assert.ok(f.calls[0].messages[0].content.includes('Never change workflows'));
-  f.provider.generate = async () => ({ text: JSON.stringify({ ...output, headline: 'Save 90% immediately' }) });
+  f.provider.generate = async () => ({ text: JSON.stringify({ ...output, headline: 'A counter is not a cost', paragraphs: ['T1 records 15000 written output tokens; suitability remains unknown.'], interview: [] }) });
+  assert.ok(await f.life.generate('auditor', { manual: true }));
+  f.provider.generate = async () => ({ text: JSON.stringify({ ...output, headline: 'Save 90% immediately', interview: [] }) });
   await assert.rejects(f.life.generate('auditor', { manual: true }), /numeric audit claims/);
+});
+test('a failed specialist respects its cooldown and does not starve other agents', async () => {
+  const f = fixture(); f.life.configure({ agents: { gossip: false, radio: true } });
+  f.provider.generate = async o => { f.calls.push(o); if (o.key === 'journalist') throw new Error('bad response'); return { text: JSON.stringify(output) }; };
+  f.advance(30001); f.life.tick(); await new Promise(r => setImmediate(r));
+  assert.equal(f.calls[0].key, 'journalist'); f.advance(30001); f.life.tick(); await new Promise(r => setImmediate(r));
+  assert.equal(f.calls[1].key, 'radio'); assert.equal(f.calls.length, 2);
 });
 module.exports = { fixture, output };
 test('HR interviews, welcomes, ceremonies and mediation are fictional scenarios without permission changes', async () => {

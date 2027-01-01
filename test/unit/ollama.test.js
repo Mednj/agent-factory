@@ -56,5 +56,12 @@ test('cloud delegation, missing models, malformed JSON and stalled responses fai
   const slow = await fixture(t, async (route, body, res) => { if (route === '/bad') { res.end('not json'); return false; } if (route === '/slow') { await wait(100); return {}; } });
   await assert.rejects(request(slow.endpoint, '/bad'), /invalid JSON/);
   await assert.rejects(request(slow.endpoint, '/slow', {}, { timeout: 15 }), /timed out/);
+  const cuda = await fixture(t, (route, body, res) => { res.statusCode = 500; return { error: 'llama-server process has terminated: exit status 0xc0000409: CUDA error' }; });
+  await assert.rejects(request(cuda.endpoint, '/api/chat', {}), /local model runner reported a CUDA or memory error/);
   await assert.rejects(p.generate({ key: 'c', messages: [{ role: 'user', content: 'x'.repeat(10000) }], schema }), /too large/);
+});
+test('selecting a model before first use honors its configured keep-alive', async t => {
+  const f = await fixture(t), p = new Ollama({ settings: { endpoint: f.endpoint, model: 'missing', enabled: true, keepAlive: 60 } }); t.after(() => p.close());
+  p.configure({ model }); await p.generate({ key: 'first', messages, schema }); await wait(10);
+  assert.ok(!f.calls.some(c => c.path === '/api/generate')); assert.ok(p.owned.until > Date.now());
 });

@@ -862,7 +862,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`If the buttons are missing, open this link instead: ${home}`);
   store.init(HOME); desk.init(HOME, roots); staff.init(HOME); workspace.init(HOME); policy.init(HOME);
   const lifeState = store.get('factory-life', freshLife());
-  life = new FactoryLife({ state: lifeState, save: state => { Object.assign(lifeState, state); store.save('factory-life'); }, changed: soon, nameOf: id => talk.nameOf(id) });
+  life = new FactoryLife({ state: lifeState, save: state => store.set('factory-life', state), changed: soon, nameOf: id => talk.nameOf(id) });
   team.init({ launch, busy: busyFloor, boost: p => ACTIONS.boost(p).catch(e => notice(e.message)), boostOf: k => boosts.get(k), unboost: (k, soft) => { // soft: the round that is running may finish, but no new one starts. Answers the agent still working, if any.
     const b = boosts.get(k); if (!b || b.state === 'ended') return '';
     if (soft && runner.active(b.id)) { b.state = 'ended'; b.why = 'The night was over.'; notice(`Boost on ${floorName(k)} ends after this round. The night was over.`); return b.id; }

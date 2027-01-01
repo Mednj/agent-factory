@@ -16,4 +16,11 @@ function auditEvidence(data) {
   if (opus) facts.push({ ref: 'T2', fact: `${opus.sessions} visible Opus-family sessions recorded ${opus.outputTokens} written tokens. Model suitability and unnecessary expense cannot be determined from these counters.` });
   return facts;
 }
-module.exports = { telemetry, auditEvidence };
+function validateAudit(report, facts) {
+  const prose = [report.headline, ...report.paragraphs].join(' '), numbers = s => (s.match(/\d+(?:[,.]\d+)*/g) || []).map(n => n.replaceAll(',', ''));
+  const allowed = new Set(facts.flatMap(f => numbers(f.fact)));
+  const unknownRef = (prose.match(/\b[FT]\d+\b/g) || []).some(ref => !facts.some(f => f.ref === ref));
+  const withoutRefs = prose.replace(/\b[FT]\d+\b/g, '');
+  if (unknownRef || report.interview.length || /[%$€£]/.test(prose) || numbers(withoutRefs).some(n => !allowed.has(n))) throw new Error('Unverified numeric audit claims or interviews were skipped. Measured evidence is displayed separately.');
+}
+module.exports = { telemetry, auditEvidence, validateAudit };

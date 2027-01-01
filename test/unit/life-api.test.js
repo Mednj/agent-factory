@@ -46,4 +46,6 @@ test('Factory Life HTTP controls require the order key, persist and never change
   await act('life_reset', {}); assert.equal(fs.readFileSync(path.join(home, 'board.json'), 'utf8'), before);
   await stop(); await start();
   const restored = await (await fetch(base + '/life')).json(); assert.equal(restored.settings.model, 'local:test'); assert.equal(restored.settings.paused, true); assert.equal(restored.history.length, 0); assert.deepEqual(restored.profiles[0].traits, state.profiles[0].traits);
+  await stop(); fs.writeFileSync(path.join(home, 'factory-life.json'), 'null'); await start();
+  const recovered = await (await fetch(base + '/life')).json(); assert.equal(recovered.settings.enabled, false); assert.equal(fs.readFileSync(path.join(home, 'board.json'), 'utf8'), before);
 });

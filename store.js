@@ -8,3 +8,4 @@ exports.get = (name, first) => {
   try { return data[name] = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') try { fs.renameSync(f, f + '.damaged'); } catch { } return data[name] = first; }
 };
 exports.save = name => { const f = path.join(home, name + '.json'); try { fs.writeFileSync(f + '.new', JSON.stringify(data[name])); fs.renameSync(f + '.new', f); } catch (e) { console.error(`Couldn't save ${name}: ${e.message}`); } };
+exports.set = (name, value) => { data[name] = value; exports.save(name); };

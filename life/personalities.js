@@ -22,5 +22,5 @@ function profile(a, name, now) {
     relationships: [], summary: '', interactions: 0, xp: 0, reputation: 0, title: 'Colleague', awards: [], createdAt: now, lastSeen: now };
 }
 // Small, deterministic character cards, independent of permissions, runner modes and real promotions.
-function card(p, ref) { return { ref, name: p.name, role: p.role, department: p.department, traits: p.traits, topics: p.topics, style: p.style, memory: p.summary.slice(0, 180) }; }
+function card(p, ref) { return { ref, name: p.name, role: p.role, department: p.department, traits: p.traits, topics: p.topics, style: p.style, relationships: (p.relationships || []).slice(0, 2).map(r => ({ name: r.name, kind: r.kind })), memory: p.summary.slice(0, 160) }; }
 module.exports = { hash, profile, card, safeLabel };

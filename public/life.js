@@ -1,6 +1,6 @@
 // Factory Life uses the existing panel, navigation and order key. Generated content is always text.
 import { order } from './orders.js';
-import { rect, text, plate, V } from './art.js';
+import { rect, text, plate, V, LINE, putPerson } from './art.js';
 import { sayLocal, canSpeak } from './voice.js';
 const el = (tag, cls, ...children) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children.filter(x => x != null)); return e; };
 const stamp = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -66,6 +66,7 @@ function reportView(h, goTo) {
   if (h.advisory) box.append(el('p', 'dim', 'Speculative advice only. This report cannot change workflows, settings or permissions.'));
   if (h.fictionalFine) box.append(el('p', 'dim', `Fictional fine: ${h.fictionalFine.amount} ${h.fictionalFine.unit}. ${h.fictionalFine.reason}. No real payment or penalty.`));
   if (h.fictionalEvent) box.append(el('p', 'dim', 'Fictional event: ' + h.fictionalEvent.label + '. Real work continues normally.'));
+  if (h.ceremony) box.append(el('p', '', `${h.ceremony.name}: ${h.ceremony.award}, ${h.ceremony.period}. Based on simulation participation, not job performance.`));
   if (h.agent === 'radio' && canSpeak) box.append(button('Read with a local voice', () => {
     if (!sayLocal('Fictional Factory Radio. ' + h.headline + '. ' + h.paragraphs.join(' '))) throw new Error('No matching local system voice is available. The radio remains text-only.');
   }, () => {}));
@@ -80,9 +81,11 @@ function employeeView(p, d, goTo) {
   return el('div', '', el('p', 'lead', `${p.name} · ${p.role} · ${p.department}`),
     el('p', 'dim', 'Fictional personality. It never changes this employee’s real responsibilities or permissions.'), traits,
     el('p', '', 'Style: ' + p.style + '. Favorite topics: ' + p.topics.join(', ') + '.'),
-    el('p', '', `${p.interactions} fictional interactions. ${p.xp} culture XP. Reputation ${p.reputation}. Fictional title: ${p.title}.`),
+    el('p', '', `${p.interactions} fictional interactions. ${p.xp} culture XP. Reputation ${p.reputation}. Satisfaction ${p.satisfaction}/100. Fictional title: ${p.title}.`),
     el('p', 'dim', p.summary || 'No fictional memories yet.'),
-    section('Recent interactions', ...d.history.filter(h => h.lines?.some(l => l.employee === p.id)).slice(-6).reverse().map(h => conversation(h, goTo))));
+    section('Fictional relationships', ...(p.relationships.length ? p.relationships.map(r => el('p', '', `${r.name}: ${r.kind} · affinity ${r.affinity}`)) : [el('p', 'dim', 'New colleagues. Relationships grow through fictional interactions.')])),
+    p.awards.length ? section('Culture awards', ...p.awards.map(a => el('p', '', '✦ ' + a))) : null,
+    section('Recent interactions', ...d.history.filter(h => (h.lines || h.interview)?.some(l => l.employee === p.id)).slice(-6).reverse().map(h => conversation(h, goTo))));
 }
 export async function lifePanel({ item, keep, can, refresh, goTo }) {
   const response = await fetch('/life'); if (!response.ok) throw new Error('Factory Life is unavailable.');
@@ -94,7 +97,7 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
   if (can) controls.append(action(cfg.enabled ? 'Disable Factory Life' : 'Enable Factory Life', 'life_settings', { settings: { enabled: !cfg.enabled } }, cfg.enabled ? '' : 'yes'),
     action(cfg.paused ? 'Resume inference' : 'Pause inference', 'life_settings', { settings: { paused: !cfg.paused } }),
     button('Refresh model list', async () => { await order('life_check'); delete keep.lifeForm; }, refresh));
-  const activity = p.active ? `Local inference: ${p.active.agent}, started ${stamp(p.active.at)}` : cfg.paused ? 'Local inference is paused.' : !cfg.enabled ? 'Factory Life is off.' : d.deferred ? 'Waiting while engineering agents work.' : 'Local inference is idle.';
+  const activity = p.active ? `Local inference: ${p.active.agent}, started ${stamp(p.active.at)}` : cfg.paused ? 'Local inference is paused.' : !cfg.enabled ? 'Factory Life is off.' : d.deferred ? d.deferredReason : 'Local inference is idle.';
   const connection = p.state === 'connected' ? `Ollama connected · ${p.models.filter(m => m.local).length} local models` : p.state === 'checking' ? 'Checking Ollama…' : 'Ollama unavailable';
   const body = [el('p', 'lead', 'Office stories, powered by your local model.'),
     el('p', 'dim', 'Dialogue is fiction. Observed activity is listed separately. Culture never changes real tasks, permissions or engineering decisions.'),
@@ -133,6 +136,14 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
   const formSlot = el('div'); formSlot.dataset.keep = 'lifeForm';
   const config = el('details', 'fold', el('summary', '', 'Local model and frequency settings'), formSlot); config.open = !!keep.lifeConfigOpen; config.ontoggle = () => { if (config.isConnected) keep.lifeConfigOpen = config.open; }; body.push(config);
   body.push(section('Employees', el('div', 'row', ...d.profiles.slice().sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 40).map(p => button(p.name + ' · ' + p.department, () => goTo(p.floor, null, 'life:employee:' + p.id), refresh)))));
+  if (d.culture) {
+    const c = d.culture;
+    body.push(section('Fictional factory culture', el('p', 'dim', 'Culture points, titles, satisfaction and awards are for the simulation. Competitions never schedule or block real work.'),
+      el('div', 'cards', ...c.departments.map(dep => el('article', '', el('strong', '', dep.name), el('p', '', dep.points + ' culture points'), ...dep.awards.map(a => el('p', 'dim', '✦ ' + a))))),
+      ...c.competitions.slice(-3).reverse().map(cup => el('p', '', `${cup.title} · ${cup.state === 'running' ? 'ends ' + stamp(cup.endsAt) : cup.winners.length ? 'pixel cup: ' + cup.winners.join(', ') : 'finished without a winner'}`)),
+      ...c.monthAwards.slice(-3).reverse().map(a => el('p', '', a.period + ' · ' + a.name + ' · ' + a.award)),
+      el('details', '', el('summary', '', `Fictional workplace events (${c.events.length})`), ...c.events.slice().reverse().map(e => el('p', 'dim', stamp(e.at) + ' · ' + e.title)))));
+  }
   if (!keep.lifeFilter) {
     keep.lifeFilter = el('select', '', Object.assign(el('option', '', 'All stories and reports'), { value: '' }), ...(d.agents || []).map(a => Object.assign(el('option', '', a.name), { value: a.id })));
     keep.lifeFilter.setAttribute('aria-label', 'History filter'); keep.lifeFilter.onchange = refresh;
@@ -154,13 +165,27 @@ export function lifeSpeech(s, S) {
   const actor = s.actors.get(line.employee), manager = line.employee === 'manager:' + s.key;
   const person = manager ? s.boss : actor;
   if (!person || actor && (!['done', 'asleep'].includes(actor.a.status) || actor.a.place?.ask) || manager && s.boss.job) return;
-  const x = Math.max(100, Math.min(V.W - 100, person.x)), y = Math.max(V.TOP + 26, person.y - 78);
-  // Two short pixel plates retain the factory's established colors and text sizing.
-  plate('Fiction · ' + line.name, x, y - 15, '#7fe0d8', false, 190);
-  plate(line.text, x, y, '#fff1e0', true, Math.min(290, V.W - 20));
-  rect(person.x - 1, y + 9, 3, 5, '#7fe0d8');
+  const width = Math.min(245, V.W - 24), rows = []; let row = '';
+  for (const word of line.text.split(/\s+/)) {
+    const next = row ? row + ' ' + word : word;
+    if (row && text(next, -9999, 0) > width - 18) { rows.push(row); row = word; } else row = next;
+  }
+  if (row) rows.push(row);
+  const lines = rows.slice(0, 5), height = (lines.length + 1) * LINE() + 10, x = Math.max(width / 2 + 5, Math.min(V.W - width / 2 - 5, person.x)), y = Math.max(V.TOP + height + 5, person.y - 60);
+  rect(x - width / 2 - 1, y - height - 1, width + 2, height + 2, '#7fe0d8'); rect(x - width / 2, y - height, width, height, '#241d26');
+  text('Fiction · ' + line.name, x - width / 2 + 8, y - height + LINE() * .65, '#7fe0d8');
+  lines.forEach((s, i) => text(s, x - width / 2 + 8, y - height + LINE() * (i + 1.65), '#fff1e0', { max: width - 16 }));
+  rect(Math.max(x - width / 2, Math.min(x + width / 2 - 3, person.x)), y + 1, 3, 5, '#7fe0d8');
 }
 export function lifeRadio(S) {
   const h = S.world?.life?.latest?.findLast(h => h.agent === 'radio');
   if (h) plate('Fictional Pixel FM · ' + h.headline, V.W / 2, V.H - 16, '#7fe0d8', false, V.W - 30);
+}
+export function lifeVisitors(s, S, things) {
+  const h = S.world?.life?.latest?.findLast(h => h.floor === s.key && ['auditor', 'hr', 'journalist', 'advocate'].includes(h.agent));
+  if (!h) return;
+  const label = { auditor: 'Auditor', hr: 'HR', journalist: 'Journalist', advocate: 'Advocate' }[h.agent], x = s.entry.x - 62, y = s.entry.y + 18;
+  things.push([y, () => putPerson({ id: 'life:' + h.agent, shirt: h.agent === 'auditor' ? '#4a4b58' : '#557e7a', tie: '#e6c77a' }, 'standing', x, y)]);
+  S.after.push(() => plate('Fictional ' + label, x, y + 8, '#7fe0d8', false, 128));
+  S.hits.push({ x: x - 15, y: y - 46, w: 30, h: 58, ceo: 'life' });
 }

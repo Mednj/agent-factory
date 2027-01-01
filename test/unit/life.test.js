@@ -52,3 +52,8 @@ test('profiles persist, memory is bounded, reset keeps personalities and late in
   for (let i = 0; i < 700; i++) { const p = project(); p[0].agents[0].status = i % 2 ? 'working' : 'done'; p[0].agents[0].since = i + 1; f.life.observe(p); }
   assert.ok(f.life.state.events.length <= LIMITS.events); assert.ok(f.life.state.seen.length <= LIMITS.seen); assert.ok(f.life.pending.length <= LIMITS.pending);
 });
+test('low available RAM defers automatic inference while manual CEO generation remains explicit', async () => {
+  const f = fixture(); f.provider.view = () => ({ resources: { systemFreeBytes: 300 * 1024 * 1024 } }); f.advance(700000);
+  f.life.tick(); assert.equal(f.calls.length, 0); assert.match(f.life.view().deferredReason, /free system RAM/);
+  await f.life.generate('gossip', { manual: true }); assert.equal(f.calls.length, 1);
+});
