@@ -18,6 +18,18 @@ test('journalist publishes bounded fictional news and interviews with only valid
   assert.equal(f.life.eventsFor('journalist').length, 0); assert.ok(f.life.pending.length, 'gossip still has its own observations');
   await assert.rejects(f.life.generate('journalist', { manual: true }), /repeated report/);
 });
+
+test('specialist presence exposes one activity visit and clears it after completion or cancellation', async () => {
+  const f = fixture(); let finish; f.provider.generate = () => new Promise(resolve => { finish = resolve; });
+  const job = f.life.generate('journalist', { manual: true, floor: 'floor' });
+  const visits = f.life.summary().visits; assert.equal(visits.length, 1); assert.equal(visits[0].agent, 'journalist'); assert.equal(visits[0].floor, 'floor');
+  assert.deepEqual(Object.keys(visits[0]).sort(), ['agent', 'at', 'floor', 'id']);
+  finish({ text: JSON.stringify(output) }); await job; assert.equal(f.life.summary().visits.length, 0);
+  const cancelled = f.life.generate('journalist', { manual: true, floor: 'floor' }); f.life.configure({ paused: true }); assert.equal(f.life.summary().visits.length, 0);
+  finish({ text: JSON.stringify(output) }); await cancelled; assert.equal(f.life.visits.size, 0);
+  f.life.configure({ paused: false }); const reset = f.life.generate('journalist', { manual: true, floor: 'floor' }); f.life.reset(); assert.equal(f.life.summary().visits.length, 0);
+  finish({ text: JSON.stringify(output) }); await reset; assert.equal(f.life.state.history.length, 0);
+});
 test('report validation refuses invented references, overlong prose and unknown interview subjects', () => {
   for (const patch of [{ citations: ['made-up'] }, { paragraphs: ['x'.repeat(241)] }, { interview: [{ speaker: 'E9', text: 'hello' }] }, { execute: 'change project settings' }]) assert.throws(() => parseReport(JSON.stringify({ ...output, ...patch }), [{ ref: 'F1' }], [{ id: 'a', name: 'Ada' }]));
   assert.throws(() => parseReport('not json', [], []));

@@ -4,7 +4,7 @@ import { sky, windows, festive } from './sky.js';
 import { soundOn, playing } from './sound.js';
 import { nameOf } from './names.js';
 import { lifeVisitors } from './life.js';
-import { canSocialize, socialPlans, specialistPlans, visitorRoute, lifePlayback } from './life-stage.js';
+import { canSocialize, socialPlans, specialistPlans, specialistVisits, visitorRoute, lifePlayback } from './life-stage.js';
 export const CEO = '#ceo', leaving = new Set(); // leaving: fired agents, who carry a box to the elevator
 const BANTER = ['Coffee first', 'It works on my desk', 'Who ate my cookie?', 'Nice weather up here', 'Did someone say pizza?', 'I love green tests', 'One more coffee?', 'Tabs or spaces?', 'My code compiled!', 'Ask me for more work', 'The cat sat on my keys', 'I fixed it. I think.', 'No bugs, only surprises'];
 const outline = (x, y, w, h, c = '#e09a5c') => { g.strokeStyle = c; g.lineWidth = 2; g.strokeRect(x, y, w, h); };
@@ -66,12 +66,13 @@ export function scene(key, count) {
   else { const c = V.W / 2; s.bossSpots = [[c - 118, s.wall + 92], [c - 150, s.wall + 118], [c - 96, s.wall + 130]]; [s.boss.x, s.boss.y] = s.bossSpots[0]; s.petSpots = [[c - 40, V.H - 16], [c + 60, V.H - 16], [70, V.H - 40], [V.W - 90, V.H - 40]]; }
   [s.pet.x, s.pet.y] = s.petSpots[hash(key) % s.petSpots.length]; return s;
 }
-export function sync(s, agents) { // match the people in the room to the agents on this project
+export function sync(s, agents, arriving = () => !s.fresh) { // match real membership, not navigation
   const ids = new Set(agents.map(a => a.id));
   for (const a of agents) {
-    let k = s.actors.get(a.id); if (!k) { const taken = new Set([...s.actors.values()].map(k => k.desk)); k = { desk: s.desks.findIndex((d, i) => !taken.has(i)), x: s.entry.x, y: s.entry.y, path: [], at: '', delay: s.fresh ? s.actors.size * .45 : 0, was: a.doing }; s.actors.set(a.id, k); }
+    let k = s.actors.get(a.id); const added = !k, enter = arriving(a.id); if (!k) { const taken = new Set([...s.actors.values()].map(k => k.desk)); k = { desk: s.desks.findIndex((d, i) => !taken.has(i)), x: s.entry.x, y: s.entry.y, path: [], at: '', delay: 0, was: a.doing }; s.actors.set(a.id, k); }
     if (k.was !== a.doing) { k.was = a.doing; if (a.status === 'working') { k.say = a.doing; k.sayUntil = performance.now() / 1000 + 3.6; } }
     k.a = a; a.shirt = teamColor(s.key); const want = k.lifeAction && canSocialize(a, s.lifeDemo) || a.status === 'done' ? 'lounge' : 'desk'; if (k.at !== want) { k.at = want; go(s, k, want); }
+    if (added && !enter) { const end = k.path.at(-1) || (k.desk >= 0 ? { x: s.desks[k.desk].sx, y: s.desks[k.desk].sy } : { x: s.spots[0][0], y: s.spots[0][1] }); Object.assign(k, end, { path: [], moving: false }); }
   }
   for (const [id, k] of s.actors) if (!ids.has(id) && k.at !== 'exit') { k.at = 'exit'; go(s, k, 'exit'); }
   s.fresh = false;
@@ -87,15 +88,17 @@ export function socialize(s, world, t) {
   }
   s.lifeVisitors ||= new Map();
   if (!world?.life?.enabled) { s.lifeVisitors.clear(); return; }
-  const visitors = specialistPlans(world, s.key, t), wanted = new Set(visitors.map(v => v.id));
+  const visitors = specialistPlans(world, s.key), wanted = new Set(visitors.map(v => v.id));
   for (const [id, k] of s.lifeVisitors) {
     k.wanted = wanted.has(id);
-    if (!k.wanted && k.stage !== 'leaving') { k.path = k.route.slice(0, -1).reverse(); k.stage = 'leaving'; }
+    if (!k.wanted && k.stage !== 'leaving') { if (still.matches) s.lifeVisitors.delete(id); else { k.path = k.route.slice(0, -1).reverse(); k.stage = 'leaving'; } }
   }
-  for (const plan of visitors) if (!s.lifeVisitors.has(plan.id)) {
-    const route = visitorRoute(s, plan.id, { width: V.W, height: V.H });
-    s.lifeVisitors.set(plan.id, { ...plan, x: s.entry.x, y: s.entry.y, dir: 'w', path: still.matches ? [] : route.slice(1), route, stage: 'arriving', wanted: true });
-    if (still.matches) Object.assign(s.lifeVisitors.get(plan.id), route.at(-1));
+  for (const plan of visitors) {
+    const current = s.lifeVisitors.get(plan.id);
+    if (current) { if (current.key !== plan.key) { specialistVisits.claimArrival(plan); current.key = plan.key; if (current.stage === 'leaving') { current.stage = 'arriving'; current.path = current.route.slice(1); } } continue; }
+    const route = visitorRoute(s, plan.id, { width: V.W, height: V.H }), enter = specialistVisits.claimArrival(plan) && !still.matches;
+    s.lifeVisitors.set(plan.id, { ...plan, x: s.entry.x, y: s.entry.y, dir: 'w', path: enter ? route.slice(1) : [], route, stage: enter ? 'arriving' : 'visiting', wanted: true });
+    if (!enter) Object.assign(s.lifeVisitors.get(plan.id), route.at(-1));
   }
 }
 function go(s, k, to, chosenSpot) {
@@ -138,10 +141,8 @@ export function step(s, dt, t) {
   for (const [id, k] of s.lifeVisitors || []) {
     walk(k, dt, 66);
     if (k.path.length || still.matches) continue;
-    if (k.stage === 'arriving') { k.stage = 'visiting'; k.until = t + 10; }
-    else if (k.stage === 'visiting' && t > k.until) { k.path = k.route.slice(0, -1).reverse(); k.stage = 'leaving'; }
-    else if (k.stage === 'leaving') { if (!k.wanted) s.lifeVisitors.delete(id); else { k.stage = 'waiting'; k.until = t + 5; } }
-    else if (k.stage === 'waiting' && t > k.until) { k.path = k.route.slice(1); k.stage = 'arriving'; }
+    if (k.stage === 'arriving') k.stage = 'visiting';
+    else if (k.stage === 'leaving') s.lifeVisitors.delete(id);
   }
   for (const [id, k] of s.actors) { if (k.delay > 0) { k.delay -= dt; continue; } walk(k, dt, k.a?.boosted ? 120 : 78); if (k.at === 'exit' && !k.path.length) s.actors.delete(id); }
   if (still.matches) return; const b = s.boss, p = s.pet; walk(b, dt, b.at || b.duty ? 104 : 46); walk(p, dt, 26); const r = hash(s.key + Math.floor(t)), list = s.bossSpots;

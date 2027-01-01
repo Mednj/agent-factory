@@ -28,8 +28,8 @@ test('Factory Life HTTP controls require the order key, persist and never change
     for (let n = 0; n < 100; n++) { try { const r = await fetch(base + '/life'); if (r.ok) return; } catch {} if (child.exitCode != null) break; await wait(50); }
     throw new Error('Isolated server did not start: ' + log.replaceAll(key, '[test key]'));
   }
-  async function stop() { if (child && child.exitCode == null) { child.kill(); await new Promise(r => child.once('exit', r)); } }
-  t.after(async () => { await stop(); mock.closeAllConnections(); await new Promise(r => mock.close(r)); assert.ok(path.resolve(tmp).startsWith(path.resolve(os.tmpdir()) + path.sep + 'af-life-')); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  async function stop() { if (child && child.exitCode == null) { const closed = new Promise(r => child.once('close', r)); child.kill(); await closed; } }
+  t.after(async () => { await stop(); mock.closeAllConnections(); await new Promise(r => mock.close(r)); assert.ok(path.resolve(tmp).startsWith(path.resolve(os.tmpdir()) + path.sep + 'af-life-')); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }); });
   const post = (what, body, suppliedKey = key) => fetch(base + '/act/' + what, { method: 'POST', headers: { Origin: base, 'X-Factory-Key': suppliedKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const act = async (what, body) => { const r = await post(what, body), d = await r.json(); assert.equal(r.status, 200, d.error); return d; };
   await start();

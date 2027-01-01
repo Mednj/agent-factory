@@ -32,10 +32,24 @@ test('social routines leave real working agents and approvals untouched but anim
   const demo = socialPlans(actors.slice(2), life(), 1, true); assert.equal(demo.length, 1); assert.equal(demo[0].id, '2'); assert.equal(JSON.stringify(actors), before);
   assert.equal(socialPlans(actors, { ...life(), enabled: false }, 1).length, 0);
 });
-test('enabled specialists are visible and rotate departments without any inference history', async () => {
-  const { specialistPlans, visitorRoute } = await stage, world = { life: { ...life(), latest: [] }, projects: [{ key: 'f1' }, { key: 'f2' }] }, rooms = ['#ceo', 'f1', 'f2'];
-  const first = rooms.flatMap(f => specialistPlans(world, f, 1)); assert.equal(first.length, 6); assert.equal(new Set(first.map(p => p.id)).size, 6);
-  assert.notDeepEqual(specialistPlans(world, 'f1', 1).map(p => p.id), specialistPlans(world, 'f1', 51).map(p => p.id));
+test('specialists enter once for new activity, stay through the report and leave without looping', async () => {
+  const { SpecialistVisits, visitorRoute } = await stage; let now = 100000; const visits = new SpecialistVisits(() => now), data = { ...life(), latest: [] };
+  visits.ingest(data); assert.equal(visits.plans(data, 'f1').length, 0);
+  const active = { id: 'audit-request', agent: 'auditor', floor: 'f1', at: now }; visits.ingest({ ...data, visits: [active] });
+  let plan = visits.plans(data, 'f1')[0]; assert.equal(plan.id, 'auditor'); assert.equal(visits.plans(data, 'f2').length, 0);
+  assert.equal(visits.claimArrival(plan), true); assert.equal(visits.claimArrival(plan), false);
+  now += 60000; visits.ingest({ ...data, visits: [active] }); assert.equal(visits.plans(data, 'f1').length, 1);
+  const report = { id: 'audit-report', agent: 'auditor', floor: 'f1', headline: 'Coffee ledger' }; visits.ingest({ ...data, latest: [report] });
+  plan = visits.plans(data, 'f1')[0]; assert.equal(plan.key, active.id); assert.equal(plan.headline, report.headline); assert.equal(visits.claimArrival(plan), false);
+  now += 21000; visits.ingest({ ...data, latest: [report] }); assert.equal(visits.plans(data, 'f1').length, 0);
+  now += 100000; visits.ingest({ ...data, latest: [report] }); assert.equal(visits.plans(data, 'f1').length, 0);
   const scene = { key: 'f1', entry: { x: 760, y: 120 }, wall: 106, left: 216, right: 780, ML: 196, spots: [[34, 400], [66, 400], [98, 400]] };
-  for (const id of first.map(p => p.id)) assert.ok(visitorRoute(scene, id, { width: 800, height: 480 }).every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  for (const id of Object.keys(data.agents).filter(id => id !== 'gossip')) assert.ok(visitorRoute(scene, id, { width: 800, height: 480 }).every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+});
+
+test('old reports and already active visits do not replay doorway arrivals on initial load', async () => {
+  const { SpecialistVisits } = await stage, visits = new SpecialistVisits(() => 100000), data = life();
+  visits.ingest({ ...data, latest: [{ id: 'old', agent: 'hr', floor: 'f1' }], visits: [{ id: 'running', agent: 'auditor', floor: 'f1', at: 90000 }] });
+  const plans = visits.plans(data, 'f1'); assert.equal(plans.length, 1); assert.equal(plans[0].id, 'auditor'); assert.equal(visits.claimArrival(plans[0]), false);
+  visits.ingest({ ...data, agents: { auditor: false }, visits: [] }); assert.equal(visits.plans(data, 'f1').length, 0);
 });

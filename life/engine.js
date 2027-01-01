@@ -49,7 +49,7 @@ class FactoryLife {
     for (const a of this.registry.list()) if (Number.isFinite(saved.lastGenerated?.[a.id])) this.state.lastGenerated[a.id] = saved.lastGenerated[a.id];
     for (const a of this.registry.list()) if (Number.isFinite(saved.lastAttempt?.[a.id])) this.state.lastAttempt[a.id] = saved.lastAttempt[a.id];
     this.provider = options.provider || new Ollama({ settings: cfg, now: this.now, changed: () => this.changed() });
-    this.observer = new Observer(); this.pending = []; this.inflight = new Set(); this.present = new Set(); this.busy = false; this.revision = 0;
+    this.observer = new Observer(); this.pending = []; this.inflight = new Set(); this.visits = new Map(); this.present = new Set(); this.busy = false; this.revision = 0;
     this.telemetry = telemetry([]);
     this.nextAt = this.now() + (this.demo ? Math.min(8, cfg.frequency) : cfg.frequency) * 1000; this.lastActivity = this.now(); this.lastIdle = this.now(); this.lastError = ''; this.closed = false;
   }
@@ -155,7 +155,7 @@ class FactoryLife {
     const plan = agent.id === 'hr' && scenario === 'ceremony' ? culture.ceremonyPlan(this.state, this.state.profiles.filter(p => this.present.has(p.id)), this.now()) : null;
     if (plan && !people.some(p => p.id === plan.employee)) people = [this.state.profiles.find(p => p.id === plan.employee), ...people].slice(0, 3);
     const context = { facts, scenario, ceremony: plan && { recipient: 'E' + (people.findIndex(p => p.id === plan.employee) + 1), award: plan.award, period: plan.period, fictional: true }, employees: people.map((p, i) => card(p, 'E' + (i + 1))), humor: cfg.humor, recentHeadlines: this.state.history.filter(h => h.agent === agent.id).slice(-3).map(h => h.headline), avoidRepeating: this.state.history.slice(-3).flatMap(h => h.lines || h.interview || []).slice(-3).map(q => q.text.slice(0, 80)) };
-    this.inflight.add(agent.id); this.state.lastAttempt[agent.id] = this.now(); this.lastError = ''; this.changed();
+    this.inflight.add(agent.id); this.visits.set(agent.id, { id: crypto.randomUUID(), agent: agent.id, floor: floor || '#ceo', at: this.now() }); this.state.lastAttempt[agent.id] = this.now(); this.lastError = ''; this.changed();
     try {
       const result = await this.provider.generate({ key: agent.id, messages: reportPrompt(agent, context), schema: reportSchema(facts, people, agent.id) });
       if (revision !== this.revision || this.closed) return;
@@ -170,7 +170,7 @@ class FactoryLife {
       culture.report(this.state, entry, people, plan);
       this.state.history.push(entry); this.state.history = this.state.history.slice(-LIMITS.history); this.state.lastGenerated[agent.id] = this.now(); this.save(); return entry;
     } catch (e) { if (!e.cancelled && revision === this.revision) { this.lastError = e.message; this.changed(); } throw e; }
-    finally { this.inflight.delete(agent.id); this.nextAt = this.now() + cfg.frequency * 1000; this.changed(); }
+    finally { this.inflight.delete(agent.id); this.visits.delete(agent.id); this.nextAt = this.now() + cfg.frequency * 1000; this.changed(); }
   }
   tick() {
     this.provider.tick();
@@ -186,7 +186,7 @@ class FactoryLife {
     this.generate(due[0].id).catch(() => {});
   }
   reset() {
-    this.revision++; this.provider.cancel('Simulation history was reset.');
+    this.revision++; this.provider.cancel('Simulation history was reset.'); this.visits.clear();
     for (const k of ['history', 'events', 'seen']) this.state[k] = [];
     this.state.lastGenerated = {}; this.state.lastAttempt = {};
     this.state.resetAt = this.now();
@@ -197,6 +197,7 @@ class FactoryLife {
   employee(id) { const p = this.state.profiles.find(p => p.id === id); return p ? { ...p, recent: this.state.history.filter(h => (h.lines || h.interview)?.some(l => l.employee === id)).slice(-6) } : null; }
   summary() { return { enabled: this.state.settings.enabled, paused: this.state.settings.paused, demo: this.demo, agents: this.state.settings.agents, resetAt: this.state.resetAt, revision: this.revision, count: this.state.history.length,
     latest: this.state.settings.enabled ? this.state.history.slice(-6) : [],
+    visits: this.state.settings.enabled && !this.state.settings.paused ? [...this.visits.values()] : [],
     people: this.state.profiles.filter(p => this.present.has(p.id)).map(p => ({ id: p.id, floor: p.floor, name: p.name, sociability: p.traits.sociability, friends: p.relationships.slice(0, 3).map(r => r.employee) })),
     error: this.lastError, busy: this.inflight.size > 0, deferredReason: this.deferredReason(), nextAt: this.nextAt }; }
   view() { const reason = this.deferredReason(); return { ...this.summary(), settings: this.state.settings, agents: this.registry.list(), provider: this.provider.view(), history: this.state.history, events: this.state.events.slice(-20), culture: this.state.culture, profiles: this.state.profiles, pending: this.pending.length, deferred: !!reason, deferredReason: reason, nextAt: this.nextAt, limits: LIMITS }; }

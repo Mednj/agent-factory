@@ -10,11 +10,12 @@ import { openLaptop, closeLaptop, laptopAgent, refreshLaptop } from './laptop.js
 import { openPanel, closePanel, refreshPanel, hire, ago } from './panels.js';
 import { showIntro, refreshIntro, closeIntro } from './intro.js';
 import { lifeSpeech, lifeRadio, lifeOverview, watchLife } from './life.js';
-import { lifePlayback } from './life-stage.js';
+import { lifePlayback, specialistVisits } from './life-stage.js';
 import { beginLifeBubbles, endLifeBubbles } from './life-bubbles.js';
+import { RoomPresence } from './room-presence.js';
 export { STATUS };
 
-const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map();
+const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map(), roomPresence = new RoomPresence();
 let world = null, floorKey = null, order = [], scroll = 0, sel = -1, slide = null, fade = 0, party = false, mouse = null;
 const S = { hover: null, hits: [], after: [], world: null, name: '', open: null, canHire: false, party: false };
 export const project = k => world?.projects.find(p => p.key === k);
@@ -69,9 +70,14 @@ function drawBuilding(t) {
 }
 
 /* ---------- loop ---------- */
+function updateRoom(s, p, t, dt) {
+  if (s.lastTick === t) return; s.lastTick = t;
+  if (s.key !== CEO) { sync(s, staff(p), id => roomPresence.claimArrival(s.key, id)); post(s, p?.boss, t); }
+  socialize(s, world, t); step(s, dt, t);
+}
 function view(key, t, dt) {
   if (!key) return drawBuilding(t); const s = sceneOf(key), p = project(key); S.name = floorName(key); S.canHire = canOrder() && !!p?.path; S.open = laptopAgent();
-  if (key !== CEO) { sync(s, staff(p)); post(s, p?.boss, t); } socialize(s, S.world, t); step(s, dt, t); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S); if (key !== CEO) lifeSpeech(s, S, dt);
+  updateRoom(s, p, t, dt); if (!s.greeted) { s.greeted = true; s.boss.sayUntil = t + 7; s.boss.say = key === CEO ? greet() : brief(p); } key === CEO ? drawCeo(s, t, S) : drawFloor(s, p, t, S); if (key !== CEO) lifeSpeech(s, S, dt);
 }
 const count = (l, ...s) => l.filter(a => s.includes(a.status)).length, everyone = () => world.projects.flatMap(p => p.agents);
 function greet() { const l = everyone(), n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return world.health?.limit ? 'We hit the usage limit' : n ? `${n} waiting for you` : b ? `${b} working right now` : 'All quiet. Click me'; }
@@ -79,6 +85,8 @@ function brief(p) { const l = p?.agents || [], n = count(l, 'waiting'), b = coun
 let prev = now();
 function frame() {
   requestAnimationFrame(frame); const t = now(), dt = Math.min(.1, t - prev); prev = t; g.setTransform(V.S, 0, 0, V.S, 0, 0); g.imageSmoothingEnabled = false; S.world = world; S.party = party; S.lifeVisible = !modal() && !document.hidden && !slide; beginLifeBubbles(S.lifeVisible); rect(0, 0, V.W, V.H, '#16121a'); if (!world) { endLifeBubbles(); return; }
+  // Keep previously visited rooms alive while viewing the building or another floor.
+  for (const [key, s] of scenes) { const p = project(key); if (key !== CEO && !p) scenes.delete(key); else updateRoom(s, p, t, dt); }
   if (slide) { // both floors move together, like riding past them in the elevator
     slide.p += dt * 2.3; const p = Math.min(1, slide.p), e = p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2, h = V.H - V.TOP; S.hover = null;
     for (const [k, off] of [[slide.from, -slide.dir * e * h], [floorKey, slide.dir * (1 - e) * h]]) { S.hits = []; S.after = []; g.save(); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); g.translate(0, Math.round(off)); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); view(k, t, dt); g.restore(); }
@@ -90,7 +98,7 @@ function frame() {
 /* ---------- where you are ---------- */
 function route() { // the address remembers where you are, so Back works
   const q = new URLSearchParams(location.hash.slice(1)), f = q.get('floor') || null, a = q.get('agent'), p = q.get('panel');
-  if (f !== floorKey) { const l = all(), i = l.indexOf(floorKey), j = l.indexOf(f); if (floorKey && f && i >= 0 && j >= 0 && !still.matches) slide = { from: floorKey, dir: j > i ? 1 : -1, p: 0 }; else { fade = still.matches ? 0 : 1; slide = null; } if (f && !slide) scenes.delete(f); const s = scenes.get(f); if (s) s.greeted = false; floorKey = f; if (f && f !== CEO) did('floors', f); S.hover = null; sel = -1; tip(); showIntro(f && f !== CEO ? f : null); }
+  if (f !== floorKey) { const l = all(), i = l.indexOf(floorKey), j = l.indexOf(f); if (floorKey && f && i >= 0 && j >= 0 && !still.matches) slide = { from: floorKey, dir: j > i ? 1 : -1, p: 0 }; else { fade = still.matches ? 0 : 1; slide = null; } floorKey = f; if (f && f !== CEO) did('floors', f); S.hover = null; sel = -1; tip(); showIntro(f && f !== CEO ? f : null); }
   a ? openLaptop(a) : closeLaptop(); p ? openPanel(p, f) : closePanel(); if (p === 'manager' || p === 'report') did(p); hud();
 }
 export const goTo = (floor, agent, panel) => { const q = new URLSearchParams(); if (floor) q.set('floor', floor); if (agent) q.set('agent', agent); if (panel) q.set('panel', panel); location.hash = q; };
@@ -153,6 +161,6 @@ function hud() {
 }
 onArmed(() => { hud(); refreshPanel(); }); hello();
 const es = new EventSource('/events');
-let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; lifePlayback.ingest(w.life); setBosses(w.projects.flatMap(p => p.boss?.ids || [])); const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
+let version = null; es.onmessage = e => { const w = JSON.parse(e.data); if (!w.version && w.projects?.length !== undefined && !('coins' in w)) { const m = $('empty'); m.hidden = false; m.innerHTML = '<h2>The factory was updated</h2><p>Close its window in the taskbar, then double-click <strong>start</strong> again.</p>'; return; } if (version && w.version !== version) return location.reload(); version = w.version; world = w; roomPresence.observe(w.projects); lifePlayback.ingest(w.life); specialistVisits.ingest(w.life); setBosses(w.projects.flatMap(p => p.boss?.ids || [])); const keys = world.projects.map(p => p.key), first = !order.length; order = first ? keys : [...keys.filter(k => !order.includes(k)), ...order.filter(k => keys.includes(k))]; if (floorKey && floorKey !== CEO && !project(floorKey)) goTo(); clampScroll(); listen(); hud(); refreshLaptop(); refreshPanel(); refreshIntro(); };
 es.onopen = hello; es.onerror = () => { $('title').textContent = 'Reconnecting to the factory…'; $('state').textContent = 'Factory not running'; $('state').style.setProperty('--c', '#ff8674'); };
 addEventListener('resize', resize); addEventListener('hashchange', route); resize(); route(); frame();

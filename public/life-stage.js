@@ -21,11 +21,37 @@ export function socialPlans(actors, life, t, demo = false, speakers = []) {
   const action = speakers.length || phase > 10 ? 'Catching up' : 'Coffee break';
   return [first, second].filter(Boolean).map((k, i) => ({ id: k.a.id, action: second ? action : 'Stretching', key: cycle + ':' + i, slot: i }));
 }
-export function specialistPlans(world, floor, t) {
-  if (!world?.life?.enabled) return [];
-  const rooms = ['#ceo', ...(world.projects || []).map(p => p.key)], active = Object.keys(LOOKS).filter(id => world.life.agents?.[id]), turn = Math.floor(t / 50);
-  return active.filter((id, i) => rooms[(i + turn) % rooms.length] === floor).map(id => ({ id, ...LOOKS[id], key: id + ':' + turn }));
+export class SpecialistVisits {
+  constructor(now = Date.now) { this.now = now; this.visits = new Map(); this.seen = new Set(); this.entered = new Set(); this.ready = false; this.resetAt = null; }
+  ingest(life) {
+    if (!life) return;
+    if (this.resetAt !== (life.resetAt || 0)) { this.resetAt = life.resetAt || 0; this.visits.clear(); this.seen.clear(); this.entered.clear(); this.ready = false; }
+    const baseline = !this.ready, now = this.now(), active = new Map(); this.ready = true;
+    for (const h of life.latest || []) {
+      if (this.seen.has(h.id)) continue; this.seen.add(h.id);
+      if (baseline || !life.enabled || !life.agents?.[h.agent] || !LOOKS[h.agent] || !h.floor) continue;
+      const current = this.visits.get(h.agent);
+      if (current?.floor === h.floor && (current.active || current.until > now)) Object.assign(current, { headline: h.headline, until: now + 20000 });
+      else this.visits.set(h.agent, { key: h.id, id: h.agent, floor: h.floor, startedAt: now, until: now + 30000, headline: h.headline });
+    }
+    for (const v of life.visits || []) {
+      if (!life.enabled || life.paused || !life.agents?.[v.agent] || !LOOKS[v.agent] || !v.floor) continue;
+      active.set(v.agent, v.id);
+      if (!this.seen.has(v.id)) { this.seen.add(v.id); this.visits.set(v.agent, { key: v.id, id: v.agent, floor: v.floor, active: true, stationary: baseline, startedAt: v.at || now, until: now + 20000 }); }
+    }
+    for (const [id, v] of this.visits) {
+      if (!life.enabled || !life.agents?.[id]) { this.visits.delete(id); continue; }
+      if (v.active && active.get(id) !== v.key) { v.active = false; v.until = now + 20000; }
+      if (!v.active && v.until <= now) this.visits.delete(id);
+    }
+    if (this.seen.size > 160) this.seen = new Set([...this.seen].slice(-100));
+    if (this.entered.size > 100) this.entered = new Set([...this.entered].slice(-60));
+  }
+  plans(life, floor) { return !life?.enabled ? [] : [...this.visits.values()].filter(v => v.floor === floor && life.agents?.[v.id] && (v.active || v.until > this.now())).map(v => ({ ...LOOKS[v.id], ...v })); }
+  claimArrival(visit) { if (this.entered.has(visit.key)) return false; this.entered.add(visit.key); return !visit.stationary && this.now() - visit.startedAt < 15000; }
 }
+export const specialistVisits = new SpecialistVisits();
+export const specialistPlans = (world, floor) => specialistVisits.plans(world?.life, floor);
 export function visitorRoute(s, id, viewport) {
   const P = (x, y) => ({ x, y }), entry = P(s.entry.x, s.entry.y), bottom = viewport.height - 18;
   if (s.key === '#ceo') {
