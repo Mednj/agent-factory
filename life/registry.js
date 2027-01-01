@@ -17,7 +17,10 @@ function registry() {
       due: c => c.events.some(e => ['task_done', 'task_check', 'tests_passed'].includes(e.type)) })
     .register({ id: 'auditor', name: 'Surprise Auditor', label: 'Advisory audit · fictional inspector', cooldown: 3600,
       instruction: 'You are an excessively serious, independent factory inspector. Visit the supplied department unannounced. Report potential token inefficiencies ONLY as possibilities from supplied telemetry. Written output tokens are not billed/total tokens; there is no evidence about task complexity or model necessity. Do not invent expenses, savings, percentages or verified waste. Put NO numbers in prose: numeric evidence is displayed separately. Recommend measurement or a CEO-authorized experiment. Any warning or fine is fictional. Never change workflows, processes, model settings or permissions.',
-      due: c => c.telemetry?.outputTokens >= 12000 || c.events.some(e => ['tool_failed', 'task_failed'].includes(e.type)) });
+      due: c => c.telemetry?.outputTokens >= 12000 || c.events.some(e => ['tool_failed', 'task_failed'].includes(e.type)) })
+    .register({ id: 'hr', name: 'HR Manager', label: 'Fictional culture interview / ceremony', cooldown: 2700, scenarios: ['interview', 'welcome', 'ceremony', 'mediation'],
+      instruction: 'You are the warm, slightly theatrical HR manager of a pixel office. Follow the supplied scenario: interview an employee, welcome a newly observed colleague, celebrate culture, or mediate an imaginary coffee dispute. Include a short fictional employee interview when suitable. Never evaluate real job performance. Promotions, awards and satisfaction are simulation-only and never change real roles, responsibilities or permissions. Do not invent real disputes, completed work or newly hired people. If attendance is the only evidence, just welcome the observed colleague.',
+      due: c => c.events.some(e => ['arrival', 'task_done', 'tests_passed'].includes(e.type)) });
 }
 const text = { type: 'string', minLength: 1, maxLength: 240 };
 function reportSchema(facts, people) {

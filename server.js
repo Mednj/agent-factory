@@ -545,7 +545,7 @@ const ACTIONS = {
   hello: () => ({}),
   life_settings: ({ settings }) => life.configure(settings),
   async life_check() { await life.provider.check(); return life.view(); },
-  async life_generate({ agent = 'gossip', floor }) { if (floor) known(floor); return await life.generate(agent, { manual: true, floor }) || {}; },
+  async life_generate({ agent = 'gossip', floor, scenario }) { if (floor) known(floor); return await life.generate(agent, { manual: true, floor, scenario }) || {}; },
   life_reset: () => life.reset(),
   task_add: ({ floor, text, mode, model, effort, files, prio, kind, after, goal, done }) => { runner.check({ mode, model, effort }); desk.attach('', files); return team.add(known(floor), text, { mode, model, effort, files, prio, kind, after, goal, done }); },
   task_many: ({ floor, mode, goal, tasks }) => (runner.check({ mode }), team.addMany(known(floor), { mode, goal, tasks, from: 'planned by the manager' })),

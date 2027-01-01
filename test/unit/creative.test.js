@@ -38,3 +38,11 @@ test('auditor cites measured counters, cannot invent savings and has no operatio
   await assert.rejects(f.life.generate('auditor', { manual: true }), /numeric audit claims/);
 });
 module.exports = { fixture, output };
+test('HR interviews, welcomes, ceremonies and mediation are fictional scenarios without permission changes', async () => {
+  for (const scenario of ['interview', 'welcome', 'ceremony', 'mediation']) {
+    const f = fixture(); f.life.configure({ agents: { hr: true } }); const before = JSON.stringify(f.projects);
+    const h = await f.life.generate('hr', { manual: true, scenario }); assert.equal(h.scenario, scenario); assert.equal(h.fictional, true); assert.equal(JSON.stringify(f.projects), before);
+    assert.equal(JSON.parse(f.calls[0].messages[1].content).scenario, scenario);
+  }
+  const f = fixture(); f.life.configure({ agents: { hr: true } }); await assert.rejects(f.life.generate('hr', { manual: true, scenario: 'change-permissions' }), /supported fictional scenario/); assert.equal(f.calls.length, 0);
+});

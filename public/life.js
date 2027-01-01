@@ -108,7 +108,12 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
     const card = el('article', '', el('h3', '', agent.name), el('p', 'dim', agent.label + `. Automatic cooldown: ${agent.cooldown / 60} min.`));
     if (can) {
       card.append(action(cfg.agents[agent.id] ? 'Disable' : 'Enable', 'life_settings', { settings: { agents: { [agent.id]: !cfg.agents[agent.id] } } }));
-      const run = action('Generate now', 'life_generate', { agent: agent.id }); run.disabled = !cfg.enabled || cfg.paused || !cfg.agents[agent.id] || d.busy; card.append(run);
+      let scenario;
+      if (agent.scenarios) {
+        scenario = el('select', '', ...agent.scenarios.map(value => Object.assign(el('option', '', value.replaceAll('_', ' ')), { value })));
+        scenario.setAttribute('aria-label', agent.name + ' scenario'); keep.lifeScenarios ||= {}; scenario.value = keep.lifeScenarios[agent.id] || agent.scenarios[0]; scenario.onchange = () => { keep.lifeScenarios[agent.id] = scenario.value; }; card.append(scenario);
+      }
+      const run = button('Generate now', () => order('life_generate', { agent: agent.id, scenario: scenario?.value }), refresh); run.disabled = !cfg.enabled || cfg.paused || !cfg.agents[agent.id] || d.busy; card.append(run);
     }
     specialists.append(card);
   }

@@ -82,13 +82,14 @@ class FactoryLife {
   people(floor) {
     return this.state.profiles.filter(p => this.present.has(p.id) && (!floor || p.floor === floor)).sort((a, b) => a.interactions - b.interactions).slice(0, 3);
   }
-  async generate(id = 'gossip', { manual = false, floor } = {}) {
+  async generate(id = 'gossip', { manual = false, floor, scenario } = {}) {
     const agent = this.registry.get(id); if (!agent) throw new Error('Unknown creative agent.');
     const cfg = this.state.settings;
     if (!cfg.enabled || cfg.paused || !cfg.agents[id]) throw new Error(`Enable Factory Life and ${agent.name}, and resume inference first.`);
     if (this.inflight.has(id)) throw new Error(agent.name + ' is already speaking.');
     if (!manual && this.busy && cfg.yieldWhileBusy) return;
-    if (id !== 'gossip') return this.generateReport(agent, { manual, floor });
+    if (scenario && !agent.scenarios?.includes(scenario)) throw new Error('Choose a supported fictional scenario.');
+    if (id !== 'gossip') return this.generateReport(agent, { manual, floor, scenario });
     const events = this.pending.filter(e => !floor || e.floor === floor).slice(-3);
     floor ||= events.at(-1)?.floor || this.state.profiles.find(p => this.present.has(p.id) && !p.id.startsWith('manager:'))?.floor;
     const people = this.people(floor);
@@ -119,12 +120,13 @@ class FactoryLife {
     const events = this.state.events.filter(e => (e.observedAt || e.at) > (this.state.lastGenerated[id] || 0));
     return (events.length || !manual ? events : this.state.events).slice(-3);
   }
-  async generateReport(agent, { manual, floor }) {
+  async generateReport(agent, { manual, floor, scenario }) {
     const cfg = this.state.settings, revision = this.revision, events = this.eventsFor(agent.id, manual).filter(e => !floor || e.floor === floor);
     floor ||= events.at(-1)?.floor || this.state.profiles.find(p => this.present.has(p.id))?.floor;
     const people = this.people(floor), facts = events.map((e, i) => ({ ref: 'F' + (i + 1), fact: e.fact }));
     if (agent.id === 'auditor') facts.push(...auditEvidence(this.telemetry));
-    const context = { facts, employees: people.map((p, i) => card(p, 'E' + (i + 1))), humor: cfg.humor, recentHeadlines: this.state.history.filter(h => h.agent === agent.id).slice(-3).map(h => h.headline) };
+    scenario ||= agent.scenarios?.includes('welcome') && events.some(e => e.type === 'arrival') ? 'welcome' : agent.scenarios?.[0];
+    const context = { facts, scenario, employees: people.map((p, i) => card(p, 'E' + (i + 1))), humor: cfg.humor, recentHeadlines: this.state.history.filter(h => h.agent === agent.id).slice(-3).map(h => h.headline) };
     this.inflight.add(agent.id); this.lastError = ''; this.changed();
     try {
       const result = await this.provider.generate({ key: agent.id, messages: reportPrompt(agent, context), schema: reportSchema(facts, people) });
@@ -133,7 +135,7 @@ class FactoryLife {
       grounded([{ text: report.headline }, ...report.paragraphs.map(text => ({ text })), ...report.interview], agent.id === 'auditor' ? [...events, { type: 'telemetry' }] : events);
       if (agent.id === 'auditor' && /\d|[%$€£]/.test([report.headline, ...report.paragraphs].join(' '))) throw new Error('Unverified numeric audit claims were skipped. Measured evidence is displayed separately.');
       if (this.state.history.slice(-20).some(h => h.agent === agent.id && h.headline?.toLowerCase() === report.headline.toLowerCase())) throw new Error('A repeated report was skipped.');
-      const entry = { id: crypto.randomUUID(), agent: agent.id, label: agent.label, fictional: true, advisory: agent.id === 'auditor', at: this.now(), floor, model: cfg.model, facts, ...report };
+      const entry = { id: crypto.randomUUID(), agent: agent.id, label: agent.label, fictional: true, advisory: agent.id === 'auditor', at: this.now(), floor, model: cfg.model, scenario, facts, ...report };
       if (agent.id === 'auditor') entry.fictionalFine = { amount: 2, unit: 'imaginary coffee credits', reason: 'Unlicensed seriousness in the break room' };
       this.state.history.push(entry); this.state.history = this.state.history.slice(-LIMITS.history); this.state.lastGenerated[agent.id] = this.now(); this.save(); return entry;
     } catch (e) { if (!e.cancelled && revision === this.revision) { this.lastError = e.message; this.changed(); } throw e; }
