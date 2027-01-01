@@ -1,8 +1,9 @@
 // Factory Life uses the existing panel, navigation and order key. Generated content is always text.
 import { order } from './orders.js';
-import { rect, text, plate, V, LINE, putPerson, still } from './art.js';
+import { rect, text, plate, V, putPerson, still } from './art.js';
 import { sayLocal, canSpeak } from './voice.js';
 import { lifePlayback, canSpeak as canEmployeeSpeak, specialistPlans } from './life-stage.js';
+import { lifeBubble, protectLifeSpeaker } from './life-bubbles.js';
 const el = (tag, cls, ...children) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children.filter(x => x != null)); return e; };
 const stamp = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const mib = n => n == null ? 'unavailable' : (n / 1048576).toFixed(0) + ' MiB';
@@ -162,23 +163,15 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
 }
 // Only visible floor time advances dialogue. Reading the menu cannot consume the conversation.
 export function lifeSpeech(s, S, dt) {
-  const spoken = lifePlayback.step(s.key, dt, S.lifeVisible, id => id === 'manager:' + s.key ? s.boss.job?.status !== 'waiting' : canEmployeeSpeak(s.actors.get(id)?.a));
+  for (const k of s.actors.values()) if (!canEmployeeSpeak(k.a)) protectLifeSpeaker(k);
+  if (s.boss.job?.status === 'waiting' || s.boss.duty === 'review') protectLifeSpeaker(s.boss);
+  const eligible = id => id === 'manager:' + s.key ? s.boss.job?.status !== 'waiting' && s.boss.duty !== 'review' : canEmployeeSpeak(s.actors.get(id)?.a);
+  const spoken = lifePlayback.step(s.key, dt, S.lifeVisible, eligible);
   if (!spoken) return;
-  const { line } = spoken, actor = s.actors.get(line.employee), person = line.employee === 'manager:' + s.key ? s.boss : actor;
-  if (!person) return;
-  const subtitle = document.getElementById('life-caption'); subtitle.hidden = false;
-  const words = 'Fiction · ' + line.name + ': ' + line.text; if (subtitle.textContent !== words) subtitle.textContent = words;
-  const width = Math.min(245, V.W - 24), rows = []; let row = '';
-  for (const word of line.text.split(/\s+/)) {
-    const next = row ? row + ' ' + word : word;
-    if (row && text(next, -9999, 0) > width - 18) { rows.push(row); row = word; } else row = next;
-  }
-  if (row) rows.push(row);
-  const lines = rows.slice(0, 5), height = (lines.length + 1) * LINE() + 10, x = Math.max(width / 2 + 5, Math.min(V.W - width / 2 - 5, person.x)), y = Math.max(V.TOP + height + 5, person.y - 60);
-  rect(x - width / 2 - 1, y - height - 1, width + 2, height + 2, '#7fe0d8'); rect(x - width / 2, y - height, width, height, '#241d26');
-  text('Fiction · ' + line.name, x - width / 2 + 8, y - height + LINE() * .65, '#7fe0d8');
-  lines.forEach((s, i) => text(s, x - width / 2 + 8, y - height + LINE() * (i + 1.65), '#fff1e0', { max: width - 16 }));
-  rect(Math.max(x - width / 2, Math.min(x + width / 2 - 3, person.x)), y + 1, 3, 5, '#7fe0d8');
+  const { line, entry } = spoken, person = id => id === 'manager:' + s.key ? s.boss : s.actors.get(id);
+  lifeBubble({ id: 'employee:' + line.employee, name: line.name, text: line.text, person: person(line.employee), priority: 100 });
+  const previous = entry.lines.slice(0, entry.lines.indexOf(line)).findLast(l => l.employee !== line.employee && eligible(l.employee));
+  if (previous) lifeBubble({ id: 'employee:' + previous.employee, name: previous.name, text: previous.text, person: person(previous.employee), previous: true, priority: 80 });
 }
 export function lifeRadio(S) {
   const h = S.world?.life?.agents?.radio && S.world?.life?.latest?.findLast(h => h.agent === 'radio');
@@ -195,7 +188,8 @@ export function lifeVisitors(s, S, things, t) {
       if (k.prop === 'headphones') { rect(x - 9, y - 39, 18, 2, '#17151f'); rect(x - 10, y - 38, 3, 10, '#7fe0d8'); rect(x + 7, y - 38, 3, 10, '#7fe0d8'); }
       if (k.prop === 'flag') { rect(x + 10, y - 36, 1, 23, '#e7d2ab'); rect(x + 11, y - 36, 10, 7, '#c997e8'); }
     }]);
-    S.after.push(() => { plate('Fiction · ' + k.short, x, y + 10, '#7fe0d8', false, 130); if (!k.moving && k.stage === 'visiting') plate(report?.headline || (k.prop === 'heart' ? '♥ How is everyone?' : k.activity), x, y - 56, '#e7d3a6', false, 175); });
+    S.after.push(() => plate('Fiction · ' + k.short, x, y + 10, '#7fe0d8', false, 130));
+    if (!k.moving && (k.stage === 'visiting' || still.matches)) lifeBubble({ id: 'specialist:' + k.id, name: k.short, text: report?.headline || (k.prop === 'heart' ? 'How is everyone doing today?' : k.activity + '.'), label: report ? 'Local report' : 'Office routine', person: k, priority: 20 });
     S.hits.push({ x: x - 15, y: y - 47, w: 32, h: 62, lifeVisitor: k.short, ceo: 'life' });
   }
   for (const k of s.actors.values()) if (k.lifeAction && !k.moving && k.at === 'lounge') S.after.push(() => {

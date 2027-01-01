@@ -11,6 +11,7 @@ import { openPanel, closePanel, refreshPanel, hire, ago } from './panels.js';
 import { showIntro, refreshIntro, closeIntro } from './intro.js';
 import { lifeSpeech, lifeRadio, lifeOverview, watchLife } from './life.js';
 import { lifePlayback } from './life-stage.js';
+import { beginLifeBubbles, endLifeBubbles } from './life-bubbles.js';
 export { STATUS };
 
 const $ = id => document.getElementById(id), now = () => performance.now() / 1000, scenes = new Map();
@@ -77,13 +78,14 @@ function greet() { const l = everyone(), n = count(l, 'waiting'), b = count(l, '
 function brief(p) { const l = p?.agents || [], n = count(l, 'waiting'), b = count(l, 'working', 'thinking'); return n ? (n > 1 ? `${n} need your answer` : 'Someone needs your answer') : p?.ship?.ask ? p.ship.next ? 'A new version is ready' : 'Some work needs your permission' : b ? `${b} working right now` : 'Click me and ask me anything'; }
 let prev = now();
 function frame() {
-  requestAnimationFrame(frame); const t = now(), dt = Math.min(.1, t - prev); prev = t; g.setTransform(V.S, 0, 0, V.S, 0, 0); g.imageSmoothingEnabled = false; S.world = world; S.party = party; S.lifeVisible = !modal() && !document.hidden && !slide; $('life-caption').hidden = true; rect(0, 0, V.W, V.H, '#16121a'); if (!world) return;
+  requestAnimationFrame(frame); const t = now(), dt = Math.min(.1, t - prev); prev = t; g.setTransform(V.S, 0, 0, V.S, 0, 0); g.imageSmoothingEnabled = false; S.world = world; S.party = party; S.lifeVisible = !modal() && !document.hidden && !slide; beginLifeBubbles(S.lifeVisible); rect(0, 0, V.W, V.H, '#16121a'); if (!world) { endLifeBubbles(); return; }
   if (slide) { // both floors move together, like riding past them in the elevator
     slide.p += dt * 2.3; const p = Math.min(1, slide.p), e = p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2, h = V.H - V.TOP; S.hover = null;
     for (const [k, off] of [[slide.from, -slide.dir * e * h], [floorKey, slide.dir * (1 - e) * h]]) { S.hits = []; S.after = []; g.save(); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); g.translate(0, Math.round(off)); g.beginPath(); g.rect(0, V.TOP, V.W, h); g.clip(); view(k, t, dt); g.restore(); }
     rect(0, V.TOP + Math.round(slide.dir > 0 ? (1 - e) * h : e * h) - 3, V.W, 6, '#16121a'); if (p >= 1) slide = null;
   } else { S.hits = []; S.after = []; view(floorKey, t, dt); if (mouse && !modal()) point(false); }
   lifeRadio(S); if (siren > t) { g.globalAlpha = still.matches ? .15 : .1 + Math.abs(Math.sin(t * 6)) * .22; rect(0, V.TOP, V.W, V.H, '#ff2a18'); g.globalAlpha = 1; } if ((party || cheer > t) && !still.matches) confetti(t); if (fade > 0) { g.globalAlpha = Math.min(1, fade); rect(0, 0, V.W, V.H, '#16121a'); g.globalAlpha = 1; fade -= dt * 4; }
+  endLifeBubbles();
 }
 /* ---------- where you are ---------- */
 function route() { // the address remembers where you are, so Back works
