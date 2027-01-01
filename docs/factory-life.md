@@ -10,6 +10,8 @@ The observer uses status transitions, board-task state, tool failure counters an
 
 ## Local controls and limits
 
+**Factory Journalist** edits a small newspaper from observed milestones, with fictional headlines and interviews. Enable it independently in the creative-agent cards. Its automatic cooldown is 30 minutes. Use the history filter to read its newspapers. Other specialists can be added to `life/registry.js`; all use the same validated, bounded report format and provider.
+
 - Global enable, pause and Office Gossip switches are independent. Pausing/disabling cancels active and queued requests. Reset discards in-flight results as well as history; it retains character traits and settings.
 - Automatic generation waits while engineering agents are working by default. Manual generation is an explicit exception. It never waits inside the engineering execution path.
 - One inference at a time, at most four queued requests, 24 pending observations, 100 conversations, 100 factual events, 512 deduplication keys and 256 character profiles. Each character has a short memory, not a growing transcript.

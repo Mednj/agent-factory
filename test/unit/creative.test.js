@@ -1,0 +1,31 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const { FactoryLife, fresh } = require('../../life/engine'), { settings } = require('../../life/settings');
+const { parseReport, registry } = require('../../life/registry');
+const output = { headline: 'The Daily Pixel finds its coffee correspondent', paragraphs: ['A tiny celebration by the coffee machine, with an unnecessarily large ribbon.'], citations: ['F1'], interview: [{ speaker: 'E1', text: 'My plant is handling the applause.' }] };
+function fixture() {
+  let now = 2000000; const calls = [];
+  const provider = { configure() {}, tick() {}, view: () => ({}), cancel() {}, close() {}, async generate(o) { calls.push(o); return { text: JSON.stringify(output) }; } };
+  const life = new FactoryLife({ provider, now: () => now, nameOf: () => 'Ada', state: { ...fresh(), settings: settings({ enabled: true, agents: { journalist: true }, frequency: 30 }) } });
+  const projects = [{ key: 'floor', name: 'shop', agents: [{ id: 'alice', status: 'done' }], lifeTasks: [{ id: 'task', n: 1, agent: 'alice', status: 'check' }] }];
+  life.observe(projects); projects[0].lifeTasks[0].status = 'done'; life.observe(projects);
+  return { life, projects, provider, calls, advance: ms => { now += ms; } };
+}
+test('journalist publishes bounded fictional news and interviews with only valid factual citations', async () => {
+  const f = fixture(), before = JSON.stringify(f.projects), report = await f.life.generate('journalist', { manual: true });
+  assert.equal(report.agent, 'journalist'); assert.equal(report.fictional, true); assert.equal(report.interview[0].name, 'Ada'); assert.match(report.facts[0].fact, /marked done/);
+  assert.equal(JSON.stringify(f.projects), before); assert.equal(f.calls[0].key, 'journalist'); assert.ok(f.calls[0].schema.properties.citations.items.enum.includes('F1'));
+  assert.equal(f.life.eventsFor('journalist').length, 0); assert.ok(f.life.pending.length, 'gossip still has its own observations');
+  await assert.rejects(f.life.generate('journalist', { manual: true }), /repeated report/);
+});
+test('report validation refuses invented references, overlong prose and unknown interview subjects', () => {
+  for (const patch of [{ citations: ['made-up'] }, { paragraphs: ['x'.repeat(241)] }, { interview: [{ speaker: 'E9', text: 'hello' }] }, { execute: 'change project settings' }]) assert.throws(() => parseReport(JSON.stringify({ ...output, ...patch }), [{ ref: 'F1' }], [{ id: 'a', name: 'Ada' }]));
+  assert.throws(() => parseReport('not json', [], []));
+  assert.equal(registry().get('journalist').cooldown, 1800);
+});
+test('specialist auto scheduling honors its switch, evidence trigger and cooldown', async () => {
+  const f = fixture(); f.life.configure({ agents: { gossip: false } }); f.advance(30001); f.life.tick(); await new Promise(r => setImmediate(r));
+  assert.equal(f.calls.length, 1); assert.equal(f.calls[0].key, 'journalist');
+  f.advance(30001); f.life.tick(); assert.equal(f.calls.length, 1);
+});
+module.exports = { fixture, output };

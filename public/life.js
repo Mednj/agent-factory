@@ -49,6 +49,7 @@ function configuration(d, refresh, can) {
   return f;
 }
 function conversation(h, goTo) {
+  if (!h.lines) return reportView(h, goTo);
   const box = el('article', 'life-entry', el('div', 'life-meta', stamp(h.at) + ' · Fictional office dialogue · ' + h.model));
   for (const l of h.lines || []) {
     const name = el('button', 'link', l.name); name.type = 'button'; name.onclick = () => goTo(h.floor, null, 'life:employee:' + l.employee);
@@ -57,6 +58,13 @@ function conversation(h, goTo) {
   const facts = el('details', '', el('summary', '', 'Observed facts behind this fiction'));
   facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.fact)) : [el('p', 'dim', 'Casual conversation. No project event is claimed.')]));
   box.append(facts); return box;
+}
+function reportView(h, goTo) {
+  const box = el('article', 'life-entry', el('div', 'life-meta', stamp(h.at) + ' · ' + h.label + ' · ' + h.model), el('h3', '', h.headline));
+  box.append(...(h.paragraphs || []).map(p => el('p', '', p)));
+  for (const q of h.interview || []) box.append(el('p', '', `Fictional interview · ${q.name}: “${q.text}”`));
+  const facts = el('details', '', el('summary', '', 'Observed evidence (separate from commentary)'));
+  facts.append(...(h.facts.length ? h.facts.map(f => el('p', 'dim', f.ref + ': ' + f.fact)) : [el('p', 'dim', 'No real milestone is claimed.')])); box.append(facts); return box;
 }
 function employeeView(p, d, goTo) {
   if (!p) return el('p', '', 'This employee is no longer in simulation memory.');
@@ -72,7 +80,7 @@ function employeeView(p, d, goTo) {
 export async function lifePanel({ item, keep, can, refresh, goTo }) {
   const response = await fetch('/life'); if (!response.ok) throw new Error('Factory Life is unavailable.');
   const d = await response.json(), cfg = d.settings, p = d.provider;
-  const signature = JSON.stringify([item, d, can]);
+  const signature = JSON.stringify([item, d, can, keep.lifeFilter?.value]);
   if (item?.startsWith('employee:')) return ['Employee personality', [button('← Factory Life', () => goTo('#ceo', null, 'life'), refresh), employeeView(d.profiles.find(p => p.id === item.slice(9)), d, goTo)], signature];
   const action = (label, what, body, cls) => button(label, () => order(what, body), refresh, cls);
   const controls = el('div', 'row');
@@ -93,6 +101,16 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
     const generate = action('Start a conversation', 'life_generate', { agent: 'gossip' }, 'yes'); generate.disabled = !cfg.enabled || cfg.paused || !cfg.agents.gossip || d.busy; agents.append(generate);
   }
   body.push(section('Office Gossip', agents, el('p', 'dim', `Up to one automatic conversation every ${cfg.frequency} seconds; idle chat after ${cfg.idleFrequency} seconds of quiet. Real approval indicators always take priority over speech bubbles.`)));
+  const specialists = el('div', 'cards');
+  for (const agent of (d.agents || []).filter(a => a.id !== 'gossip')) {
+    const card = el('article', '', el('h3', '', agent.name), el('p', 'dim', agent.label + `. Automatic cooldown: ${agent.cooldown / 60} min.`));
+    if (can) {
+      card.append(action(cfg.agents[agent.id] ? 'Disable' : 'Enable', 'life_settings', { settings: { agents: { [agent.id]: !cfg.agents[agent.id] } } }));
+      const run = action('Generate now', 'life_generate', { agent: agent.id }); run.disabled = !cfg.enabled || cfg.paused || !cfg.agents[agent.id] || d.busy; card.append(run);
+    }
+    specialists.append(card);
+  }
+  body.push(section('Creative agents', specialists));
   const metric = p.metrics.last;
   body.push(section('Measured activity', el('p', '', `${p.metrics.completed} completed requests · ${p.metrics.failed} failed · ${p.metrics.cancelled} cancelled`),
     metric ? el('p', '', `Last request: ${(metric.ms / 1000).toFixed(1)} s, load ${(metric.loadMs / 1000).toFixed(1)} s, ${metric.promptTokens} input / ${metric.outputTokens} output tokens, ${metric.tokensPerSecond ?? 'unknown'} tokens/s.`) : el('p', 'dim', 'No inference measured in this server session.'),
@@ -103,7 +121,13 @@ export async function lifePanel({ item, keep, can, refresh, goTo }) {
   const formSlot = el('div'); formSlot.dataset.keep = 'lifeForm';
   const config = el('details', 'fold', el('summary', '', 'Local model and frequency settings'), formSlot); config.open = !!keep.lifeConfigOpen; config.ontoggle = () => { if (config.isConnected) keep.lifeConfigOpen = config.open; }; body.push(config);
   body.push(section('Employees', el('div', 'row', ...d.profiles.slice().sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 40).map(p => button(p.name + ' · ' + p.department, () => goTo(p.floor, null, 'life:employee:' + p.id), refresh)))));
-  body.push(section(`Conversation history (${d.history.length}/${d.limits.history})`, ...(d.history.length ? d.history.slice().reverse().map(h => conversation(h, goTo)) : [el('p', 'dim', 'No conversations yet. Enable Factory Life and start one, or wait for activity.')] )));
+  if (!keep.lifeFilter) {
+    keep.lifeFilter = el('select', '', Object.assign(el('option', '', 'All stories and reports'), { value: '' }), ...(d.agents || []).map(a => Object.assign(el('option', '', a.name), { value: a.id })));
+    keep.lifeFilter.setAttribute('aria-label', 'History filter'); keep.lifeFilter.onchange = refresh;
+  }
+  const filterSlot = el('div'); filterSlot.dataset.keep = 'lifeFilter'; body.push(filterSlot);
+  const history = d.history.filter(h => !keep.lifeFilter.value || h.agent === keep.lifeFilter.value);
+  body.push(section(`Stories and conversation history (${d.history.length}/${d.limits.history})`, ...(history.length ? history.slice().reverse().map(h => conversation(h, goTo)) : [el('p', 'dim', 'No stories yet. Enable a creative agent and generate, or wait for activity.')] )));
   if (can) body.push(button('Reset simulation history', async () => {
     if (confirm('Reset fictional history, relationships and culture XP? Personalities and settings stay. Real projects are unaffected.')) await order('life_reset');
   }, refresh, 'bad'));
